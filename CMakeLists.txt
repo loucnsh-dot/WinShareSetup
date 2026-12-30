@@ -34,6 +34,7 @@ add_executable(WinShareSetup
     src/ui/Wizard.cpp
     src/diagnostics/Diagnostics.cpp
     src/diagnostics/SecurityDiagnostics.cpp
+    src/diagnostics/SystemSecurityDiagnostics.cpp
     src/config/SharePlan.cpp
     src/config/ShareBackup.cpp
     src/config/ShareAclPreview.cpp
