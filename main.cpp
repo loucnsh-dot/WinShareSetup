@@ -49,17 +49,24 @@ int wmain(int argc, wchar_t* argv[]) {
                 return 1;
             }
             const std::filesystem::path backupPath(argv[i + 2]);
-            std::ofstream file(backupPath, std::ios::binary);
-            if (!file) {
-                std::cerr << "Unable to open backup file: " << ToUtf8(backupPath.wstring()) << '\\n';
+            HANDLE output = CreateFileW(backupPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (output == INVALID_HANDLE_VALUE) {
+                std::cerr << "Unable to create backup file (existing files are never overwritten): "
+                          << ToUtf8(backupPath.wstring()) << " - " << GetLastError() << '\n';
                 return 1;
             }
-            file.write(backup.data(), static_cast<std::streamsize>(backup.size()));
-            if (!file) {
-                std::cerr << "Failed while writing backup file: " << ToUtf8(backupPath.wstring()) << '\\n';
+            DWORD written = 0;
+            const BOOL writeOk = WriteFile(output, backup.data(),
+                static_cast<DWORD>(backup.size()), &written, nullptr);
+            const DWORD writeError = writeOk ? ERROR_SUCCESS : GetLastError();
+            CloseHandle(output);
+            if (!writeOk || written != backup.size()) {
+                DeleteFileW(backupPath.c_str());
+                std::cerr << "Failed while writing backup file: " << writeError << '\n';
                 return 1;
             }
-            std::cout << "Share backup written to: " << ToUtf8(backupPath.wstring()) << '\\n';
+            std::cout << "Share backup written to: " << ToUtf8(backupPath.wstring()) << '\n';
             return 0;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
