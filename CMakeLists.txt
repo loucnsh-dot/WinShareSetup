@@ -31,6 +31,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(WinShareSetup
     main.cpp
+    src/ui/Wizard.cpp
     src/diagnostics/Diagnostics.cpp
     src/diagnostics/SecurityDiagnostics.cpp
     src/config/SharePlan.cpp
