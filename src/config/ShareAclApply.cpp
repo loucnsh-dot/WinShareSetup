@@ -19,7 +19,7 @@ std::wstring Widen(const std::string& value) {
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
         static_cast<int>(value.size()), nullptr, 0);
     if (n <= 0) return {};
-    std::wstring out(static_cast<size_t>(n), L'\\0');
+    std::wstring out(static_cast<size_t>(n), L'\0');
     if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
         static_cast<int>(value.size()), out.data(), n)) return {};
     return out;
@@ -29,7 +29,7 @@ std::string Utf8(const std::wstring& value) {
     int n = WideCharToMultiByte(CP_UTF8, 0, value.data(),
         static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
     if (n <= 0) return {};
-    std::string out(static_cast<size_t>(n), '\\0');
+    std::string out(static_cast<size_t>(n), '\0');
     WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()),
         out.data(), n, nullptr, nullptr);
     return out;
@@ -39,12 +39,12 @@ std::string Json(const std::string& value) {
     for (unsigned char c : value) {
         switch (c) {
         case '"': out << "\\\""; break;
-        case '\\\\': out << "\\\\\\\\""; break;
-        case '\\n': out << "\\\\n"; break;
-        case '\\r': out << "\\\\r"; break;
-        case '\\t': out << "\\\\t"; break;
+        case '\\': out << "\\\\"; break;
+        case '\n': out << "\\n"; break;
+        case '\r': out << "\\r"; break;
+        case '\t': out << "\\t"; break;
         default:
-            if (c < 0x20) { const char* h = "0123456789abcdef"; out << "\\\\u00" << h[c >> 4] << h[c & 15]; }
+            if (c < 0x20) { const char* h = "0123456789abcdef"; out << "\\u00" << h[c >> 4] << h[c & 15]; }
             else out << static_cast<char>(c);
         }
     }
@@ -57,13 +57,13 @@ std::string ErrorText(DWORD code) {
         reinterpret_cast<LPWSTR>(&buffer), 0, nullptr);
     std::wstring message = n && buffer ? std::wstring(buffer, n) : L"Windows API error";
     if (buffer) LocalFree(buffer);
-    while (!message.empty() && (message.back() == L'\\r' || message.back() == L'\\n' || message.back() == L' '))
+    while (!message.empty() && (message.back() == L'\r' || message.back() == L'\n' || message.back() == L' '))
         message.pop_back();
     return Utf8(message);
 }
 std::string Failure(const std::string& message, const std::string& backup = {}) {
-    return "{\\n  \\"ok\\": false, \\"mode\\": \\"acl-apply\\", \\"error\\": " +
-        Json(message) + (backup.empty() ? "" : ", \\"backupPath\\": " + Json(backup)) + "\\n}\\n";
+    return "{\n  \"ok\": false, \"mode\": \"acl-apply\", \"error\": " +
+        Json(message) + (backup.empty() ? "" : ", \"backupPath\": " + Json(backup)) + "\n}\n";
 }
 bool ToSddl(PSECURITY_DESCRIPTOR sd, std::string& result) {
     LPWSTR text = nullptr;
