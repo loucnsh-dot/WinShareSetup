@@ -48,7 +48,7 @@ RegValue ReadValue(HKEY root, const wchar_t* path, const wchar_t* name) {
         return result;
     }
 
-    std::vector<BYTE> data(size + sizeof(wchar_t), 0);
+    std::vector<BYTE> data(size + sizeof(wchar_t) * 2, 0);
     result.error = RegQueryValueExW(key, name, nullptr, &result.type, data.data(), &size);
     RegCloseKey(key);
     if (result.error != ERROR_SUCCESS) return result;
@@ -58,23 +58,59 @@ RegValue ReadValue(HKEY root, const wchar_t* path, const wchar_t* name) {
         DWORD value = 0;
         memcpy(&value, data.data(), sizeof(value));
         out << value;
-    } else if ((result.type == REG_SZ || result.type == REG_EXPAND_SZ) && size >= sizeof(wchar_t)) {
+    } else if ((result.type == REG_SZ || result.type == REG_EXPAND_SZ) &&
+               size >= sizeof(wchar_t)) {
         const auto text = reinterpret_cast<const wchar_t*>(data.data());
-        int bytes = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-        if (bytes > 1) {
-            std::string utf8(static_cast<size_t>(bytes), '\0');
-            WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8.data(), bytes, nullptr, nullptr);
-            if (!utf8.empty() && utf8.back() == '\0') utf8.pop_back();
-            out << utf8;
+        const size_t chars = size / sizeof(wchar_t);
+        const size_t length = std::find(text, text + chars, L'\0') - text;
+        if (length > 0) {
+            const int bytes = WideCharToMultiByte(CP_UTF8, 0, text,
+                static_cast<int>(length), nullptr, 0, nullptr, nullptr);
+            if (bytes > 0) {
+                std::string utf8(static_cast<size_t>(bytes), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, text, static_cast<int>(length),
+                    utf8.data(), bytes, nullptr, nullptr);
+                out << utf8;
+            }
         }
+    } else if (result.type == REG_MULTI_SZ) {
+        if (size % sizeof(wchar_t) != 0) {
+            result.error = ERROR_INVALID_DATA;
+            return result;
+        }
+        const auto text = reinterpret_cast<const wchar_t*>(data.data());
+        const size_t chars = size / sizeof(wchar_t);
+        size_t pos = 0;
+        bool first = true;
+        while (pos < chars && text[pos] != L'\0') {
+            size_t end = pos;
+            while (end < chars && text[end] != L'\0') ++end;
+            if (end == chars) {
+                result.error = ERROR_INVALID_DATA;
+                return result;
+            }
+            const int bytes = WideCharToMultiByte(CP_UTF8, 0, text + pos,
+                static_cast<int>(end - pos), nullptr, 0, nullptr, nullptr);
+            if (bytes > 0) {
+                if (!first) out << "; ";
+                std::string utf8(static_cast<size_t>(bytes), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, text + pos,
+                    static_cast<int>(end - pos), utf8.data(), bytes, nullptr, nullptr);
+                out << utf8;
+                first = false;
+            }
+            pos = end + 1;
+        }
+        // An empty REG_MULTI_SZ is a valid, readable empty list.
     } else {
-        out << "unsupported-registry-type-" << result.type;
+        result.error = ERROR_UNSUPPORTED_TYPE;
+        return result;
     }
+
     result.value = out.str();
     result.readable = true;
     return result;
 }
-
 std::string ValueJson(const char* name, const wchar_t* path, const wchar_t* valueName) {
     const RegValue value = ReadValue(HKEY_LOCAL_MACHINE, path, valueName);
     std::ostringstream out;
