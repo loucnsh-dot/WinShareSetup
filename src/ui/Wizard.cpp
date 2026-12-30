@@ -229,27 +229,27 @@ void ShowCheck(const Console& console) {
 
 
 void ShowServerDiagnostic(const Console& console) {
-    std::cout << "\\n正在执行服务端诊断（只读）...\\n";
+    std::cout << "\n正在执行服务端诊断（只读）...\n";
     const std::string report = BuildServerDiagnosticReport();
-    Line(console, Color::Cyan, "\\n========== 服务端诊断报告 ==========\\n");
-    std::cout << report << "\\n";
-    std::cout << "说明：服务端检查本机共享服务、TCP 445、防火墙规则、共享与 NTFS ACL。\\n"
-              << "本机检查不能代替其他设备的远程连接测试。\\n";
+    Line(console, Color::Cyan, "\n========== 服务端诊断报告 ==========\n");
+    std::cout << report << "\n";
+    std::cout << "说明：服务端检查本机共享服务、TCP 445、防火墙规则、共享与 NTFS ACL。\n"
+              << "本机检查不能代替其他设备的远程连接测试。\n";
     Pause();
 }
 
 void ShowClientDiagnostic(const Console& console) {
     std::string server;
-    std::cout << "\\n========== 客户端诊断 ==========\\n"
-              << "输入要访问的服务端计算机名或 IP；留空则只检查本机客户端环境。\\n"
+    std::cout << "\n========== 客户端诊断 ==========\n"
+              << "输入要访问的服务端计算机名或 IP；留空则只检查本机客户端环境。\n"
               << "服务端地址：";
     std::getline(std::cin, server);
-    std::cout << "\\n正在执行客户端诊断（只读）...\\n";
+    std::cout << "\n正在执行客户端诊断（只读）...\n";
     const std::string report = BuildClientDiagnosticReport(server);
-    Line(console, Color::Cyan, "\\n========== 客户端诊断报告 ==========\\n");
-    std::cout << report << "\\n";
+    Line(console, Color::Cyan, "\n========== 客户端诊断报告 ==========\n");
+    std::cout << report << "\n";
     std::cout << "说明：指定服务端时会检查名称解析和 TCP 445 连接；"
-              << "端口可达不代表 SMB 身份验证和共享权限一定成功。\\n";
+              << "端口可达不代表 SMB 身份验证和共享权限一定成功。\n";
     Pause();
 }
 
@@ -442,7 +442,11 @@ int RunWizard() {
         std::cout << "     交互式设置目录、账户和访问权限\n\n";
         Line(console, Color::Cyan, "  3. 创建打印机共享\n");
         std::cout << "     为本机打印机配置共享和访问权限\n\n";
-        Line(console, Color::Cyan, "  4. 查看高级命令帮助\n");
+        Line(console, Color::Green, "  4. 服务端诊断\n");
+        std::cout << "     检查本机共享服务、端口、防火墙和共享权限\n\n";
+        Line(console, Color::Green, "  5. 客户端诊断\n");
+        std::cout << "     检查本机 SMB 客户端，并测试目标服务端连接\n\n";
+        Line(console, Color::Cyan, "  6. 查看高级命令帮助\n");
         std::cout << "     原有命令行功能仍可使用\n\n";
         Line(console, Color::Gray, "  0. 退出\n\n");
         std::cout << "请输入编号并按回车：";
