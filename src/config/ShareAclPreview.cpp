@@ -123,10 +123,16 @@ bool AddGrant(PSECURITY_DESCRIPTOR source, PSID sid, DWORD mask,
     }
 
     SECURITY_DESCRIPTOR absolute{};
-    if (!InitializeSecurityDescriptor(&absolute, SECURITY_DESCRIPTOR_REVISION) ||
+    SECURITY_DESCRIPTOR_CONTROL sourceControl = 0;
+    DWORD controlRevision = 0;
+    if (!GetSecurityDescriptorControl(source, &sourceControl, &controlRevision) ||
+        !InitializeSecurityDescriptor(&absolute, SECURITY_DESCRIPTOR_REVISION) ||
         !SetSecurityDescriptorOwner(&absolute, owner, ownerDefaulted) ||
         !SetSecurityDescriptorGroup(&absolute, group, groupDefaulted) ||
-        !SetSecurityDescriptorDacl(&absolute, TRUE, newDacl, defaulted)) {
+        !SetSecurityDescriptorDacl(&absolute, TRUE, newDacl, defaulted) ||
+        !SetSecurityDescriptorControl(&absolute,
+            SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ,
+            sourceControl)) {
         error = "组装安全描述符失败：" + ErrorText(GetLastError());
         LocalFree(newDacl);
         return false;
