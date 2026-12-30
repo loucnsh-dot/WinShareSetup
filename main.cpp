@@ -38,12 +38,13 @@ int wmain(int argc, wchar_t* argv[]) {
             std::cout << "WinShareSetup - read-only Windows sharing diagnostics\n"
                          "Usage:\n"
                          "  WinShareSetup [--output <report.json>]\n"
-                         "  WinShareSetup --plan-share <folder> <share-name> <account> <read|change>\n";
+                         "  WinShareSetup --plan-share <folder> <share-name> <account> <read|change>\n"
+                         "  WinShareSetup --backup-share <share-name> <backup.json>\n";
             return 0;
         }
         if (arg == L"--backup-share" && i + 2 < argc) {
             const std::string backup = winsharesetup::BuildShareBackup(ToUtf8(argv[i + 1]));
-            if (backup.find("\\"ok\\": true") == std::string::npos) {
+            if (backup.find("\"ok\": true") == std::string::npos) {
                 std::cout << backup;
                 return 1;
             }
