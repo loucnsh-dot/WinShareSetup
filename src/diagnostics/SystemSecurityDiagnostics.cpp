@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <initguid.h>
 #include <netfw.h>
+#include <netlistmgr.h>
 
 #include <sstream>
 #include <cstring>
@@ -159,7 +160,7 @@ std::string BuildPolicyChecks() {
 struct FirewallState {
     bool ok = false;
     bool activeKnown = false;
-    LONG activeProfiles = 0;
+    bool active[3] = {false, false, false};
     bool enabled[3] = {false, false, false};
     bool enabledKnown[3] = {false, false, false};
 };
@@ -170,15 +171,42 @@ FirewallState ReadFirewallState() {
     const bool uninit = SUCCEEDED(init);
     if (FAILED(init) && init != RPC_E_CHANGED_MODE) return state;
 
-    INetFwPolicy2* policy = nullptr;
-    HRESULT hr = CoCreateInstance(CLSID_NetFwPolicy2, nullptr, CLSCTX_INPROC_SERVER,
-                                  IID_INetFwPolicy2, reinterpret_cast<void**>(&policy));
-    if (SUCCEEDED(hr) && policy) {
-        LONG active = 0;
-        if (SUCCEEDED(policy->get_CurrentProfileTypes(&active))) {
+    // Determine active network categories from Network List Manager, rather
+    // than treating the firewall API's profile bitmask as a list of adapters.
+    INetworkListManager* networkManager = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL,
+                                  IID_INetworkListManager,
+                                  reinterpret_cast<void**>(&networkManager));
+    if (SUCCEEDED(hr) && networkManager) {
+        IEnumNetworks* networks = nullptr;
+        hr = networkManager->GetNetworks(NLM_ENUM_NETWORK_CONNECTED, &networks);
+        if (SUCCEEDED(hr) && networks) {
             state.activeKnown = true;
-            state.activeProfiles = active;
+            INetwork* network = nullptr;
+            ULONG fetched = 0;
+            while (networks->Next(1, &network, &fetched) == S_OK) {
+                NLM_NETWORK_CATEGORY category = NLM_NETWORK_CATEGORY_PUBLIC;
+                if (SUCCEEDED(network->GetCategory(&category))) {
+                    if (category == NLM_NETWORK_CATEGORY_DOMAIN_AUTHENTICATED)
+                        state.active[0] = true;
+                    else if (category == NLM_NETWORK_CATEGORY_PRIVATE)
+                        state.active[1] = true;
+                    else if (category == NLM_NETWORK_CATEGORY_PUBLIC)
+                        state.active[2] = true;
+                } else {
+                    state.activeKnown = false;
+                }
+                network->Release();
+            }
+            networks->Release();
         }
+        networkManager->Release();
+    }
+
+    INetFwPolicy2* policy = nullptr;
+    hr = CoCreateInstance(CLSID_NetFwPolicy2, nullptr, CLSCTX_INPROC_SERVER,
+                          IID_INetFwPolicy2, reinterpret_cast<void**>(&policy));
+    if (SUCCEEDED(hr) && policy) {
         const NET_FW_PROFILE_TYPE2 profiles[] = {
             NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC
         };
@@ -224,13 +252,12 @@ std::string BuildSecurityFindingsTextImpl() {
 
     const FirewallState firewall = ReadFirewallState();
     const char* names[] = {"域网络防火墙", "专用网络防火墙", "公用网络防火墙"};
-    const LONG profileBits[] = {NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC};
     if (!firewall.ok) {
         emit("待确认", "防火墙有效状态读取不完整",
              "Windows 防火墙 API 未能完整返回配置文件状态；不能用注册表值替代最终状态。");
     } else {
         for (int i = 0; i < 3; ++i) {
-            const bool active = (firewall.activeProfiles & profileBits[i]) != 0;
+            const bool active = firewall.active[i];
             if (!firewall.enabled[i] && active)
                 emit("高危", names[i], "当前活动网络配置文件的防火墙已关闭；应启用防火墙并配置受限的共享入站规则。");
             else if (!firewall.enabled[i])
