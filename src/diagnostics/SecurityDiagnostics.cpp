@@ -96,14 +96,17 @@ std::string MaskHex(DWORD mask) {
 std::string Rights(DWORD mask, const char* kind) {
     std::vector<std::string> values;
     if (std::string(kind) == "share") {
-        if (mask & ACCESS_READ) values.emplace_back("Read");
-        if (mask & ACCESS_WRITE) values.emplace_back("Write");
-        if (mask & ACCESS_CREATE) values.emplace_back("Create");
-        if (mask & ACCESS_EXEC) values.emplace_back("Execute");
-        if (mask & ACCESS_DELETE) values.emplace_back("Delete");
-        if (mask & ACCESS_ATRIB) values.emplace_back("ReadAttributes");
-        if (mask & ACCESS_PERM) values.emplace_back("ChangePermissions");
-        if (mask & ACCESS_ALL) values.emplace_back("All");
+        if ((mask & ACCESS_ALL) == ACCESS_ALL) {
+            values.emplace_back("All");
+        } else {
+            if (mask & ACCESS_READ) values.emplace_back("Read");
+            if (mask & ACCESS_WRITE) values.emplace_back("Write");
+            if (mask & ACCESS_CREATE) values.emplace_back("Create");
+            if (mask & ACCESS_EXEC) values.emplace_back("Execute");
+            if (mask & ACCESS_DELETE) values.emplace_back("Delete");
+            if (mask & ACCESS_ATRIB) values.emplace_back("ReadAttributes");
+            if (mask & ACCESS_PERM) values.emplace_back("ChangePermissions");
+        }
     } else if (std::string(kind) == "printer") {
         if (mask & PRINTER_ACCESS_USE) values.emplace_back("Print");
         if (mask & PRINTER_ACCESS_ADMINISTER) values.emplace_back("ManagePrinter");
