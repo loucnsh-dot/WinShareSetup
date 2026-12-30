@@ -128,6 +128,7 @@ std::string Rights(DWORD mask, const char* kind) {
             if (mask & ACCESS_PERM) values.emplace_back("ChangePermissions");
         }
     } else if (std::string(kind) == "printer") {
+        if (mask == 0x000F0030) values.emplace_back("ManageDocuments");
         if (mask & PRINTER_ACCESS_USE) values.emplace_back("Print");
         if (mask & PRINTER_ACCESS_ADMINISTER) values.emplace_back("ManagePrinter");
         if (mask & DELETE) values.emplace_back("Delete");
