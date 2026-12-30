@@ -3,37 +3,56 @@
 
 #include <windows.h>
 
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
 
-int main(int argc, char* argv[]) {
-    // Emit UTF-8 directly so callers do not need to run "chcp 65001".
+namespace {
+
+std::string ToUtf8(const std::wstring& value) {
+    if (value.empty()) return {};
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, value.data(),
+        static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    std::string result(static_cast<size_t>(bytes), '\\0');
+    if (bytes > 0) {
+        WideCharToMultiByte(CP_UTF8, 0, value.data(),
+            static_cast<int>(value.size()), result.data(), bytes, nullptr, nullptr);
+    }
+    return result;
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t* argv[]) {
+    // The process owns its console encoding; no manual "chcp 65001" is needed.
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
-    std::string outputPath;
+
+    std::filesystem::path outputPath;
     std::string plan;
 
     for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
-        if (arg == "--help" || arg == "-h") {
+        const std::wstring arg = argv[i];
+        if (arg == L"--help" || arg == L"-h") {
             std::cout << "WinShareSetup - read-only Windows sharing diagnostics\n"
                          "Usage:\n"
                          "  WinShareSetup [--output <report.json>]\n"
                          "  WinShareSetup --plan-share <folder> <share-name> <account> <read|change>\n";
             return 0;
         }
-        if (arg == "--plan-share" && i + 4 < argc) {
-            plan = winsharesetup::BuildSharePlan(argv[i + 1], argv[i + 2],
-                                                argv[i + 3], argv[i + 4]);
+        if (arg == L"--plan-share" && i + 4 < argc) {
+            plan = winsharesetup::BuildSharePlan(
+                ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]),
+                ToUtf8(argv[i + 3]), ToUtf8(argv[i + 4]));
             std::cout << plan;
-            return plan.find("\"ok\": true") != std::string::npos ? 0 : 1;
+            return plan.find("\\"ok\\": true") != std::string::npos ? 0 : 1;
         }
-        if (arg == "--output" && i + 1 < argc) {
-            outputPath = argv[++i];
+        if (arg == L"--output" && i + 1 < argc) {
+            outputPath = std::filesystem::path(argv[++i]);
             continue;
         }
-        std::cerr << "Unknown or incomplete argument: " << arg << '\n';
+        std::cerr << "Unknown or incomplete argument: " << ToUtf8(arg) << '\\n';
         return 2;
     }
 
@@ -45,14 +64,14 @@ int main(int argc, char* argv[]) {
 
     std::ofstream file(outputPath, std::ios::binary);
     if (!file) {
-        std::cerr << "Unable to open report file: " << outputPath << '\n';
+        std::cerr << "Unable to open report file: " << ToUtf8(outputPath.wstring()) << '\\n';
         return 1;
     }
     file.write(report.data(), static_cast<std::streamsize>(report.size()));
     if (!file) {
-        std::cerr << "Failed while writing report file: " << outputPath << '\n';
+        std::cerr << "Failed while writing report file: " << ToUtf8(outputPath.wstring()) << '\\n';
         return 1;
     }
-    std::cout << "Diagnostic report written to: " << outputPath << '\n';
+    std::cout << "Diagnostic report written to: " << ToUtf8(outputPath.wstring()) << '\\n';
     return 0;
 }
