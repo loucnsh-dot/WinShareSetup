@@ -2,6 +2,7 @@
 #include "config/SharePlan.h"
 #include "config/ShareBackup.h"
 #include "config/ShareAclPreview.h"
+#include "config/ShareAclApply.h"
 
 #include <windows.h>
 
@@ -76,6 +77,14 @@ int wmain(int argc, wchar_t* argv[]) {
                 ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]));
             std::cout << preview;
             return preview.find("\"ok\": true") != std::string::npos ? 0 : 1;
+        }
+        if (arg == L"--apply-acl" && i + 5 < argc) {
+            const bool confirmed = std::wstring(argv[i + 5]) == L"--confirm";
+            const std::string result = winsharesetup::ApplyShareAcl(
+                ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]),
+                std::filesystem::path(argv[i + 4]).wstring(), confirmed);
+            std::cout << result;
+            return result.find("\\"ok\\": true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
             const std::string plan = winsharesetup::BuildSharePlan(
