@@ -26,4 +26,5 @@ target_link_libraries(WinShareSetup PRIVATE
     ole32
     oleaut32
     winspool
+    uuid
 )
