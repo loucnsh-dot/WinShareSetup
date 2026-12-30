@@ -193,8 +193,7 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     SECURITY_INFORMATION si=DACL_SECURITY_INFORMATION|
       ((ctl&SE_DACL_PROTECTED)?PROTECTED_DACL_SECURITY_INFORMATION:UNPROTECTED_DACL_SECURITY_INFORMATION);
     e=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,merged,nullptr);
-    LocalFree(merged);
-    if(e!=ERROR_SUCCESS){LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);return Fail("写入 NTFS ACL 失败："+Error(e),Utf8(backupPath));}
+    if(e!=ERROR_SUCCESS){LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);return Fail("写入 NTFS ACL 失败："+Error(e),Utf8(backupPath));}
     // Verify that Windows stored exactly the DACL represented in the backup.
     PSECURITY_DESCRIPTOR checkSd=nullptr;
     DWORD checkError=GetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION,
@@ -202,6 +201,7 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     const bool daclVerified=checkError==ERROR_SUCCESS&&checkSd&&
         EquivalentDacl(&expectedDaclSd,checkSd);
     if(checkSd)LocalFree(checkSd);
+    LocalFree(merged);
     if(!daclVerified) {
         GetSecurityDescriptorDacl(oldSd,&present,&oldDacl,&def);
         DWORD rollback=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,oldDacl,nullptr);
