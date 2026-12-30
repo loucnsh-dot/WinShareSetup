@@ -152,6 +152,53 @@ std::string BuildPolicyChecks() {
     return out.str();
 }
 
+
+std::string BuildSecurityFindingsText() {
+    std::ostringstream out;
+    const auto emit = [&](const char* level, const char* title, const char* detail) {
+        out << level << "|" << title << "|" << detail << "\n";
+    };
+    const RegValue smb1 = ReadValue(HKEY_LOCAL_MACHINE,
+        L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"SMB1");
+    if (smb1.readable && smb1.value == "1")
+        emit("高危", "SMB1 协议开关为启用", "旧版协议风险较高；需确认旧设备兼容性后关闭。");
+    else if (smb1.readable && smb1.value == "0")
+        emit("正常", "SMB1 注册表开关为关闭", "仍需检查 Windows 可选功能是否安装。");
+    else
+        emit("待确认", "SMB1 状态无法由注册表确定", "缺少该值不代表组件未安装或未启用。");
+
+    const RegValue fw[] = {
+        ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\DomainProfile",L"EnableFirewall"),
+        ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile",L"EnableFirewall"),
+        ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile",L"EnableFirewall")
+    };
+    const char* names[] = {"域网络防火墙","专用网络防火墙","公用网络防火墙"};
+    for (int i=0;i<3;++i) {
+        if (fw[i].readable && fw[i].value=="0")
+            emit("高危",names[i],"防火墙配置为关闭。共享主机不应通过关闭防火墙解决连接问题，应配置受限的共享入站规则。");
+        else if (fw[i].readable && fw[i].value=="1")
+            emit("已配置",names[i],"注册表配置为开启；还需核对有效策略和实际规则。");
+        else
+            emit("待确认",names[i],"注册表没有明确值；需要读取防火墙 API 的有效状态。");
+    }
+    const RegValue signing=ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters",L"RequireSecuritySignature");
+    if(signing.readable && signing.value=="1")
+        emit("正常","SMB 服务器强制签名","安全性较好，旧客户端可能存在兼容性问题。");
+    else if(signing.readable && signing.value=="0")
+        emit("建议","SMB 服务器未强制签名","普通可信局域网可能可用；高安全环境建议评估强制签名。");
+    else
+        emit("待确认","SMB 签名未显式配置","需读取 SMB 服务有效配置，不能将缺省值直接判为不安全。");
+
+    const RegValue guest=ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters",L"AllowInsecureGuestAuth");
+    if(guest.readable && guest.value=="1")
+        emit("高危","客户端允许不安全 Guest 登录","会降低 SMB 客户端身份验证安全性；通常应关闭。");
+    else if(guest.readable && guest.value=="0")
+        emit("正常","客户端不允许不安全 Guest 登录","符合推荐安全方向。");
+    else
+        emit("待确认","Guest 登录策略未显式配置","需要结合有效策略确认默认行为。");
+    return out.str();
+}
+
 } // namespace
 
 std::string BuildSystemSecurityDiagnostics() {
