@@ -113,7 +113,9 @@ std::string BuildSharePlan(const std::string& path,
     if (widePath.empty() || wideAccount.empty())
         return Failure("路径或账户名为空，或无法按 UTF-8/系统代码页解析。");
 
-    const std::string pathUtf8 = Utf8(widePath);\n    const std::string accountUtf8 = Utf8(wideAccount);\n    const DWORD attributes = GetFileAttributesW(widePath.c_str());
+    const std::string pathUtf8 = Utf8(widePath);
+    const std::string accountUtf8 = Utf8(wideAccount);
+    const DWORD attributes = GetFileAttributesW(widePath.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES)
         return Failure("无法访问目标路径：" + Error(GetLastError()));
     if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
