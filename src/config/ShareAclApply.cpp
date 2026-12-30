@@ -237,6 +237,16 @@ std::string ApplyShareAcl(const std::string& shareName, const std::string& accou
     if (!ReadNtfs(path, oldNtfs, oldNtfsSddl, error)) {
         LocalFree(oldShare); return Failure(error, Utf8(backupPath));
     }
+    // Ensure the persisted backup describes exactly the state about to be edited.
+    const std::string shareBackupField = "\\"securityDescriptorSddl\\": " + Json(oldShareSddl);
+    const std::string ntfsBackupField = "\\"securityDescriptorSddl\\": " + Json(oldNtfsSddl);
+    const size_t shareFieldAt = backup.find(shareBackupField);
+    const size_t ntfsFieldAt = backup.find(ntfsBackupField,
+        shareFieldAt == std::string::npos ? 0 : shareFieldAt + shareBackupField.size());
+    if (shareFieldAt == std::string::npos || ntfsFieldAt == std::string::npos) {
+        LocalFree(oldShare); LocalFree(oldNtfs);
+        return Failure("备份内容与当前 ACL 不一致，已中止写入；请重新检查系统状态。", Utf8(backupPath));
+    }
 
     const DWORD shareMask = access == "read" ? 0x001200A9u : 0x001301BFu;
     const DWORD ntfsMask = access == "read"
