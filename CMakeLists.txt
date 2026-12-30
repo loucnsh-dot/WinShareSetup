@@ -1,6 +1,29 @@
-cmake_minimum_required(VERSION 3.0)
-project(WinShareSetup)
+cmake_minimum_required(VERSION 3.20)
+project(WinShareSetup VERSION 0.1.0 LANGUAGES CXX)
+
+if(NOT WIN32)
+    message(FATAL_ERROR "WinShareSetup currently supports Windows only.")
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_executable(WinShareSetup main.cpp)
+add_executable(WinShareSetup
+    main.cpp
+    src/diagnostics/Diagnostics.cpp
+)
+
+target_include_directories(WinShareSetup PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(WinShareSetup PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+target_link_libraries(WinShareSetup PRIVATE
+    advapi32
+    netapi32
+    ole32
+    oleaut32
+    winspool
+)
