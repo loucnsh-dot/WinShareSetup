@@ -45,7 +45,7 @@ int wmain(int argc, wchar_t* argv[]) {
                          "  WinShareSetup --backup-share <share-name> <backup.json>\n"
                          "  WinShareSetup --preview-acl <share-name> <account> <read|change>\n"
                          "  WinShareSetup --apply-acl <share-name> <account> <read|change> <backup.json> --confirm\n"
-                         "  WinShareSetup --create-share <folder> <share-name> <account> <read|change> <backup.json> --confirm\\n";
+                         "  WinShareSetup --create-share <folder> <share-name> <account> <read|change> <backup.json> --confirm\n";
             return 0;
         }
         if (arg == L"--backup-share" && i + 2 < argc) {
