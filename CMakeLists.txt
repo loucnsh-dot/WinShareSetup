@@ -22,6 +22,10 @@ target_include_directories(WinShareSetup PRIVATE
 
 target_compile_definitions(WinShareSetup PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
+if(MINGW)
+    target_link_options(WinShareSetup PRIVATE -municode)
+endif()
+
 target_link_libraries(WinShareSetup PRIVATE
     advapi32
     netapi32
