@@ -58,6 +58,12 @@ bool Sddl(PSECURITY_DESCRIPTOR sd,std::string& out) {
         OWNER_SECURITY_INFORMATION|GROUP_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION,&p,nullptr)) return false;
     out=Utf8(p); LocalFree(p); return !out.empty();
 }
+bool DaclSddl(PSECURITY_DESCRIPTOR sd,std::string& out) {
+    LPWSTR p=nullptr;
+    if(!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd,SDDL_REVISION_1,
+        DACL_SECURITY_INFORMATION,&p,nullptr)) return false;
+    out=Utf8(p); LocalFree(p); return !out.empty();
+}
 bool Resolve(const std::wstring& account,std::vector<BYTE>& sid,std::string& error) {
     DWORD sn=0,dn=0; SID_NAME_USE use{};
     LookupAccountNameW(nullptr,account.c_str(),nullptr,&sn,nullptr,&dn,&use);
@@ -128,8 +134,6 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     if(!Resolve(user,sid,error))return Fail(error);
     PSECURITY_DESCRIPTOR oldSd=nullptr;std::string oldSddl;
     if(!ReadNtfs(p,oldSd,oldSddl,error))return Fail(error);
-    const std::string backup="{\n  \"schemaVersion\":1,\n  \"mode\":\"create-share-backup\",\n  \"path\":"+Json(Utf8(p))+",\n  \"shareName\":"+Json(shareName)+",\n  \"ntfsSecurityDescriptorSddl\":"+Json(oldSddl)+",\n  \"notes\":\"仅备份目录安全描述符；不包含文件内容。\"\n}\n";
-    if(!WriteNew(backupPath,backup,error)){LocalFree(oldSd);return Fail(error);}
     PSECURITY_DESCRIPTOR newNtfs=nullptr,newShare=nullptr;
     const DWORD ntfsMask=access=="read"?(FILE_GENERIC_READ|FILE_GENERIC_EXECUTE):
         (FILE_GENERIC_READ|FILE_GENERIC_WRITE|FILE_GENERIC_EXECUTE|DELETE);
@@ -149,6 +153,22 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     PACL merged=nullptr;DWORD e=SetEntriesInAclW(1,&ea,oldDacl,&merged);
     if(e!=ERROR_SUCCESS){LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);return Fail("合并 NTFS ACL 失败："+Error(e),Utf8(backupPath));}
     SECURITY_DESCRIPTOR_CONTROL ctl=0;DWORD rev=0;GetSecurityDescriptorControl(oldSd,&ctl,&rev);
+    SECURITY_DESCRIPTOR expectedSd{};
+    std::string expectedDaclSddl;
+    if(!InitializeSecurityDescriptor(&expectedSd,SECURITY_DESCRIPTOR_REVISION)||
+       !SetSecurityDescriptorDacl(&expectedSd,TRUE,merged,def)||
+       !SetSecurityDescriptorControl(&expectedSd,
+          SE_DACL_PROTECTED|SE_DACL_AUTO_INHERITED|SE_DACL_AUTO_INHERIT_REQ,
+          ctl&(SE_DACL_PROTECTED|SE_DACL_AUTO_INHERITED|SE_DACL_AUTO_INHERIT_REQ))||
+       !DaclSddl(&expectedSd,expectedDaclSddl)) {
+        LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
+        return Fail("生成预期 NTFS ACL 校验值失败。");
+    }
+    const std::string backup="{\\n  \\"schemaVersion\\":2,\\n  \\"mode\\":\\"create-share-backup\\",\\n  \\"path\\":"+Json(Utf8(p))+",\\n  \\"shareName\\":"+Json(shareName)+",\\n  \\"ntfsSecurityDescriptorSddl\\":"+Json(oldSddl)+",\\n  \\"expectedNtfsDaclSddl\\":"+Json(expectedDaclSddl)+",\\n  \\"notes\\":\\"包含创建前完整安全描述符及创建后预期 DACL；恢复前会校验当前 DACL。\\"\\n}\\n";
+    if(!WriteNew(backupPath,backup,error)) {
+        LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
+        return Fail(error);
+    }
     SECURITY_INFORMATION si=DACL_SECURITY_INFORMATION|
       ((ctl&SE_DACL_PROTECTED)?PROTECTED_DACL_SECURITY_INFORMATION:UNPROTECTED_DACL_SECURITY_INFORMATION);
     e=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,merged,nullptr);
