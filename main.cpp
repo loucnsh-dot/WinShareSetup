@@ -40,7 +40,8 @@ int wmain(int argc, wchar_t* argv[]) {
                          "Usage:\n"
                          "  WinShareSetup [--output <report.json>]\n"
                          "  WinShareSetup --plan-share <folder> <share-name> <account> <read|change>\n"
-                         "  WinShareSetup --backup-share <share-name> <backup.json>\n";
+                         "  WinShareSetup --backup-share <share-name> <backup.json>\n"
+                         "  WinShareSetup --preview-acl <share-name> <account> <read|change>\n";
             return 0;
         }
         if (arg == L"--backup-share" && i + 2 < argc) {
@@ -74,7 +75,7 @@ int wmain(int argc, wchar_t* argv[]) {
             const std::string preview = winsharesetup::BuildShareAclPreview(
                 ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]));
             std::cout << preview;
-            return preview.find("\\"ok\\": true") != std::string::npos ? 0 : 1;
+            return preview.find("\"ok\": true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
             const std::string plan = winsharesetup::BuildSharePlan(
