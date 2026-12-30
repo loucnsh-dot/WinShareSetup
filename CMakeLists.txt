@@ -46,7 +46,7 @@ target_include_directories(WinShareSetup PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}
 )
 
-target_compile_definitions(WinShareSetup PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX WINSHARESETUP_VERSION=\"${PROJECT_VERSION}\" WINSHARESETUP_GIT_COMMIT=\"${WINSHARESETUP_GIT_COMMIT}\")
+target_compile_definitions(WinShareSetup PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
 if(MINGW)
     target_link_options(WinShareSetup PRIVATE -municode)
