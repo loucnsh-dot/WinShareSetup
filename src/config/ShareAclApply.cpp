@@ -225,7 +225,7 @@ std::string ApplyShareAcl(const std::string& shareName, const std::string& accou
 
     // Capture and persist the exact pre-change state before making any system change.
     const std::string backup = BuildShareBackup(shareName);
-    if (backup.find("\"ok\": true") == std::string::npos
+    if (backup.find("\"ok\": true") == std::string::npos)
         return Failure("创建配置备份失败：" + backup);
     if (!WriteBackup(backupPath, backup, error)) return Failure(error);
 
