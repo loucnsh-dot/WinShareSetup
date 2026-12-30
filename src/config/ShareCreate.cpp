@@ -164,7 +164,16 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
         LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
         return Fail("生成预期 NTFS ACL 校验值失败。");
     }
-    const std::string backup="{\\n  \\"schemaVersion\\":2,\\n  \\"mode\\":\\"create-share-backup\\",\\n  \\"path\\":"+Json(Utf8(p))+",\\n  \\"shareName\\":"+Json(shareName)+",\\n  \\"ntfsSecurityDescriptorSddl\\":"+Json(oldSddl)+",\\n  \\"expectedNtfsDaclSddl\\":"+Json(expectedDaclSddl)+",\\n  \\"notes\\":\\"包含创建前完整安全描述符及创建后预期 DACL；恢复前会校验当前 DACL。\\"\\n}\\n";
+    const std::string backup =
+        "{\n"
+        "  \"schemaVersion\":2,\n"
+        "  \"mode\":\"create-share-backup\",\n"
+        "  \"path\":" + Json(Utf8(p)) + ",\n"
+        "  \"shareName\":" + Json(shareName) + ",\n"
+        "  \"ntfsSecurityDescriptorSddl\":" + Json(oldSddl) + ",\n"
+        "  \"expectedNtfsDaclSddl\":" + Json(expectedDaclSddl) + ",\n"
+        "  \"notes\":\"Stores the original security descriptor and expected post-create DACL.\",\n"
+        "}\n";
     if(!WriteNew(backupPath,backup,error)) {
         LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
         return Fail(error);
