@@ -16,7 +16,7 @@ std::wstring Widen(const std::string& value) {
     int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
         value.data(), static_cast<int>(value.size()), nullptr, 0);
     if (count <= 0) return {};
-    std::wstring result(static_cast<size_t>(count), L'\\0');
+    std::wstring result(static_cast<size_t>(count), L'\0');
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
         static_cast<int>(value.size()), result.data(), count);
     return result;
@@ -27,7 +27,7 @@ std::string Utf8(const std::wstring& value) {
     int count = WideCharToMultiByte(CP_UTF8, 0, value.data(),
         static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
     if (count <= 0) return {};
-    std::string result(static_cast<size_t>(count), '\\0');
+    std::string result(static_cast<size_t>(count), '\0');
     WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()),
         result.data(), count, nullptr, nullptr);
     return result;
@@ -39,14 +39,14 @@ std::string Json(const std::string& value) {
     for (unsigned char c : value) {
         switch (c) {
         case '"': out << "\\\""; break;
-        case '\\\\': out << "\\\\\\\\""; break;
-        case '\\n': out << "\\\\n"; break;
-        case '\\r': out << "\\\\r"; break;
-        case '\\t': out << "\\\\t"; break;
+        case '\\': out << "\\\\"; break;
+        case '\n': out << "\\n"; break;
+        case '\r': out << "\\r"; break;
+        case '\t': out << "\\t"; break;
         default:
             if (c < 0x20) {
                 const char* hex = "0123456789abcdef";
-                out << "\\\\u00" << hex[c >> 4] << hex[c & 15];
+                out << "\\u00" << hex[c >> 4] << hex[c & 15];
             } else out << static_cast<char>(c);
         }
     }
@@ -61,8 +61,8 @@ std::string ErrorText(DWORD error) {
         nullptr, error, 0, reinterpret_cast<LPWSTR>(&buffer), 0, nullptr);
     std::wstring message = count && buffer ? std::wstring(buffer, count) : L"Windows API error";
     if (buffer) LocalFree(buffer);
-    while (!message.empty() && (message.back() == L'\\r' ||
-        message.back() == L'\\n' || message.back() == L' ')) message.pop_back();
+    while (!message.empty() && (message.back() == L'\r' ||
+        message.back() == L'\n' || message.back() == L' ')) message.pop_back();
     return Utf8(message);
 }
 
@@ -79,7 +79,7 @@ bool ToSddl(PSECURITY_DESCRIPTOR descriptor, std::string& result) {
 }
 
 std::string Failure(const std::string& message) {
-    return "{\\\"ok\\\":false,\\\"mode\\\":\\\"backup\\\",\\\"readOnly\\\":true,\\\"error\\\":" +
+    return R"({"ok":false,"mode":"backup","readOnly":true,"error":)" +
         Json(message) + "}";
 }
 
