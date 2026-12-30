@@ -46,7 +46,7 @@ int wmain(int argc, wchar_t* argv[]) {
 #define WINSHARESETUP_GIT_COMMIT "unknown"
 #endif
             std::cout << "WinShareSetup " << WINSHARESETUP_VERSION
-                      << " (commit " << WINSHARESETUP_GIT_COMMIT << ")\\n";
+                      << " (commit " << WINSHARESETUP_GIT_COMMIT << ")\n";
             return 0;
         }
         if (arg == L"--help" || arg == L"-h") {
