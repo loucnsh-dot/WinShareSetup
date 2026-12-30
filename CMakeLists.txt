@@ -62,4 +62,5 @@ target_link_libraries(WinShareSetup PRIVATE
     oleaut32
     winspool
     uuid
+    iphlpapi
 )
