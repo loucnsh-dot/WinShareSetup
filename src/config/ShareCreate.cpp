@@ -6,6 +6,7 @@
 #include <sddl.h>
 
 #include <sstream>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -58,11 +59,41 @@ bool Sddl(PSECURITY_DESCRIPTOR sd,std::string& out) {
         OWNER_SECURITY_INFORMATION|GROUP_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION,&p,nullptr)) return false;
     out=Utf8(p); LocalFree(p); return !out.empty();
 }
-bool DaclSddl(PSECURITY_DESCRIPTOR sd,std::string& out) {
-    LPWSTR p=nullptr;
-    if(!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd,SDDL_REVISION_1,
-        DACL_SECURITY_INFORMATION,&p,nullptr)) return false;
-    out=Utf8(p); LocalFree(p); return !out.empty();
+// Compare ACE entries as an unordered multiset. Windows may canonicalize ACE order
+// when applying a DACL; the actual ACE bytes (type, flags, mask and SID) must
+// nevertheless remain identical, including duplicate ACEs.
+bool EquivalentDacl(PSECURITY_DESCRIPTOR expectedSd,PSECURITY_DESCRIPTOR actualSd) {
+    BOOL expectedPresent=FALSE,expectedDefaulted=FALSE;
+    BOOL actualPresent=FALSE,actualDefaulted=FALSE;
+    PACL expectedAcl=nullptr,actualAcl=nullptr;
+    if(!GetSecurityDescriptorDacl(expectedSd,&expectedPresent,&expectedAcl,&expectedDefaulted) ||
+       !GetSecurityDescriptorDacl(actualSd,&actualPresent,&actualAcl,&actualDefaulted))
+        return false;
+    if(expectedPresent!=actualPresent) return false;
+    if(!expectedPresent) return true;
+    if(!expectedAcl||!actualAcl||expectedAcl->AceCount!=actualAcl->AceCount) return false;
+
+    std::vector<bool> matched(actualAcl->AceCount,false);
+    for(DWORD i=0;i<expectedAcl->AceCount;++i) {
+        void* expectedAce=nullptr;
+        if(!GetAce(expectedAcl,i,&expectedAce)) return false;
+        const auto* expectedHeader=static_cast<const ACE_HEADER*>(expectedAce);
+        bool found=false;
+        for(DWORD j=0;j<actualAcl->AceCount;++j) {
+            if(matched[j]) continue;
+            void* actualAce=nullptr;
+            if(!GetAce(actualAcl,j,&actualAce)) return false;
+            const auto* actualHeader=static_cast<const ACE_HEADER*>(actualAce);
+            if(expectedHeader->AceSize==actualHeader->AceSize &&
+               std::memcmp(expectedAce,actualAce,expectedHeader->AceSize)==0) {
+                matched[j]=true;
+                found=true;
+                break;
+            }
+        }
+        if(!found) return false;
+    }
+    return true;
 }
 bool Resolve(const std::wstring& account,std::vector<BYTE>& sid,std::string& error) {
     DWORD sn=0,dn=0; SID_NAME_USE use{};
@@ -153,11 +184,9 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     PACL merged=nullptr;DWORD e=SetEntriesInAclW(1,&ea,oldDacl,&merged);
     if(e!=ERROR_SUCCESS){LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);return Fail("合并 NTFS ACL 失败："+Error(e),Utf8(backupPath));}
     SECURITY_DESCRIPTOR_CONTROL ctl=0;DWORD rev=0;GetSecurityDescriptorControl(oldSd,&ctl,&rev);
-    std::string expectedDaclSddl;
     SECURITY_DESCRIPTOR expectedDaclSd{};
     if(!InitializeSecurityDescriptor(&expectedDaclSd,SECURITY_DESCRIPTOR_REVISION)||
-       !SetSecurityDescriptorDacl(&expectedDaclSd,TRUE,merged,def)||
-       !DaclSddl(&expectedDaclSd,expectedDaclSddl)) {
+       !SetSecurityDescriptorDacl(&expectedDaclSd,TRUE,merged,def)) {
         LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
         return Fail("生成预期 NTFS DACL 校验值失败。");
     }
@@ -170,16 +199,8 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     PSECURITY_DESCRIPTOR checkSd=nullptr;
     DWORD checkError=GetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION,
         nullptr,nullptr,nullptr,nullptr,&checkSd);
-    std::string actualDacl;
-    LPWSTR actualText=nullptr;
-    bool daclVerified=false;
-    if(checkError==ERROR_SUCCESS&&checkSd&&
-       ConvertSecurityDescriptorToStringSecurityDescriptorW(checkSd,SDDL_REVISION_1,
-          DACL_SECURITY_INFORMATION,&actualText,nullptr)) {
-        actualDacl=Utf8(actualText);
-        daclVerified=(actualDacl==expectedDaclSddl);
-    }
-    if(actualText)LocalFree(actualText);
+    const bool daclVerified=checkError==ERROR_SUCCESS&&checkSd&&
+        EquivalentDacl(&expectedDaclSd,checkSd);
     if(checkSd)LocalFree(checkSd);
     if(!daclVerified) {
         GetSecurityDescriptorDacl(oldSd,&present,&oldDacl,&def);
