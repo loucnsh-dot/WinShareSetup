@@ -1,6 +1,8 @@
 #include "Wizard.h"
 #include "diagnostics/Diagnostics.h"
 #include "diagnostics/SystemSecurityDiagnostics.h"
+#include "config/SharePlan.h"
+#include "config/ShareCreate.h"
 
 #include <windows.h>
 #include <conio.h>
@@ -224,6 +226,102 @@ void ShowCheck(const Console& console) {
     Pause();
 }
 
+
+std::wstring ToWide(const std::string& value) {
+    if (value.empty()) return {};
+    const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        value.data(), static_cast<int>(value.size()), nullptr, 0);
+    if (count <= 0) return {};
+    std::wstring result(static_cast<size_t>(count), L'\0');
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        value.data(), static_cast<int>(value.size()), result.data(), count)) return {};
+    return result;
+}
+
+bool ReadRequired(const char* prompt, std::string& value) {
+    std::cout << prompt;
+    return static_cast<bool>(std::getline(std::cin, value)) && !value.empty();
+}
+
+void ShowCreateFolderShare(const Console& console) {
+    std::string folder, shareName, account, access, backup;
+    std::cout << "\n========== 创建文件夹共享 ==========\n"
+              << "此向导会先检查并预览，不会立即修改系统。\n\n";
+    if (!ReadRequired("共享文件夹完整路径：", folder) ||
+        !ReadRequired("共享名称（英文、数字、下划线或连字符）：", shareName) ||
+        !ReadRequired("共享账户（例如 COMPUTER\\share）：", account)) {
+        StatusLine(console, Color::Yellow, "[已取消]", "输入", "必要信息不能为空");
+        Pause();
+        return;
+    }
+
+    std::cout << "访问权限（1=只读，2=读写）：";
+    std::string permissionChoice;
+    if (!std::getline(std::cin, permissionChoice) ||
+        (permissionChoice != "1" && permissionChoice != "2")) {
+        StatusLine(console, Color::Yellow, "[已取消]", "权限", "输入无效");
+        Pause();
+        return;
+    }
+    access = permissionChoice == "1" ? "read" : "change";
+
+    std::cout << "\n正在验证目录、共享名和账户...\n";
+    const std::string plan = BuildSharePlan(folder, shareName, account, access);
+    if (plan.find("\"ok\": true") == std::string::npos) {
+        Line(console, Color::Red, "\n[无法创建] ");
+        std::cout << plan << "\n";
+        Pause();
+        return;
+    }
+
+    Line(console, Color::Cyan, "\n========== 操作预览 ==========\n");
+    std::cout << "目录       ：" << folder << "\n"
+              << "共享名称   ：" << shareName << "\n"
+              << "登录账户   ：" << account << "\n"
+              << "访问权限   ：" << (access == "read" ? "只读" : "读写") << "\n"
+              << "将执行     ：创建 SMB 共享、添加共享权限、添加 NTFS 权限\n"
+              << "安全措施   ：保留现有目录权限；修改前备份；创建后回读验证\n";
+    if (plan.find("\"accountIsLocalAdministrator\": true") != std::string::npos) {
+        StatusLine(console, Color::Yellow, "[警告]", "账户", "该账户属于本机 Administrators 组，不建议用于共享登录");
+    } else if (plan.find("\"accountIsLocalAdministrator\": null") != std::string::npos) {
+        StatusLine(console, Color::Yellow, "[待确认]", "账户", "无法确认该账户是否属于本机管理员组，请先人工核实");
+    }
+    std::cout << "\n备份文件路径（必须是新文件，不能覆盖已有文件）：";
+    if (!std::getline(std::cin, backup) || backup.empty()) {
+        StatusLine(console, Color::Yellow, "[已取消]", "备份", "未提供备份路径");
+        Pause();
+        return;
+    }
+    const std::wstring backupWide = ToWide(backup);
+    if (backupWide.empty()) {
+        StatusLine(console, Color::Red, "[失败]", "备份路径", "无法解析输入路径");
+        Pause();
+        return;
+    }
+
+    std::cout << "\n确认执行以上操作？输入 YES 才会继续：";
+    std::string confirmation;
+    if (!std::getline(std::cin, confirmation) || confirmation != "YES") {
+        StatusLine(console, Color::Yellow, "[已取消]", "创建共享", "未进行任何系统修改");
+        Pause();
+        return;
+    }
+
+    std::cout << "\n正在创建共享、写入备份并验证权限，请稍候...\n";
+    const std::string result = CreateFolderShare(folder, shareName, account,
+        access, backupWide, true);
+    if (result.find("\"ok\":true") != std::string::npos) {
+        StatusLine(console, Color::Green, "[成功]", "文件夹共享", "共享已创建，SMB 和 NTFS 权限均已回读验证");
+        std::cout << "共享名称   ：" << shareName << "\n"
+                  << "登录账户   ：" << account << "\n"
+                  << "备份文件   ：" << backup << "\n";
+    } else {
+        StatusLine(console, Color::Red, "[失败]", "文件夹共享", "创建未完成；请查看下方错误信息");
+        std::cout << result << "\n";
+    }
+    Pause();
+}
+
 void ShowHelp(const Console& console) {
     Line(console, Color::Cyan, "\n高级命令行参数（原有功能仍然保留）：\n");
     std::cout
@@ -254,7 +352,9 @@ int RunWizard() {
         std::cout << "请选择要进行的操作：\n\n";
         Line(console, Color::Green, "  1. 检查当前共享配置\n");
         std::cout << "     汇总系统服务、网络、文件夹共享和打印机状态\n\n";
-        Line(console, Color::Cyan, "  2. 查看高级命令帮助\n");
+        Line(console, Color::Cyan, "  2. 创建文件夹共享\n");
+        std::cout << "     交互式设置目录、账户和访问权限\n\n";
+        Line(console, Color::Cyan, "  3. 查看高级命令帮助\n");
         std::cout << "     原有命令行功能仍可使用\n\n";
         Line(console, Color::Gray, "  0. 退出\n\n");
         std::cout << "请输入编号并按回车：";
@@ -264,11 +364,13 @@ int RunWizard() {
         if (choice == "1") {
             ShowCheck(console);
         } else if (choice == "2") {
+            ShowCreateFolderShare(console);
+        } else if (choice == "3") {
             ShowHelp(console);
         } else if (choice == "0") {
             return 0;
         } else {
-            Line(console, Color::Yellow, "\n输入无效，请输入 1、2 或 0。\n");
+            Line(console, Color::Yellow, "\n输入无效，请输入 1、2、3 或 0。\n");
             Sleep(900);
         }
     }
