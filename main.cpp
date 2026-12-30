@@ -56,6 +56,8 @@ int wmain(int argc, wchar_t* argv[]) {
                          "  WinShareSetup --version | -v | ver\n"
                          "Usage:\n"
                          "  WinShareSetup [--output <report.json>]\n"
+                         "  WinShareSetup --diagnose-server\n"
+                         "  WinShareSetup --diagnose-client <server-name-or-ip>\n"
                          "  WinShareSetup --plan-share <folder> <share-name> <account> <read|change>\n"
                          "  WinShareSetup --backup-share <share-name> <backup.json>\n"
                          "  WinShareSetup --preview-acl <share-name> <account> <read|change>\n"
@@ -65,6 +67,14 @@ int wmain(int argc, wchar_t* argv[]) {
                          "  WinShareSetup --plan-printer-share <printer> <share-name> <account>\n"
                          "  WinShareSetup --create-printer-share <printer> <share-name> <account> <backup.json> --confirm\n"
                          "  WinShareSetup --restore-printer-share <printer> <backup.json> --confirm\n";
+            return 0;
+        }
+        if (arg == L"--diagnose-server") {
+            std::cout << winsharesetup::BuildServerDiagnosticReport();
+            return 0;
+        }
+        if (arg == L"--diagnose-client" && i + 1 < argc) {
+            std::cout << winsharesetup::BuildClientDiagnosticReport(ToUtf8(argv[++i]));
             return 0;
         }
         if (arg == L"--backup-share" && i + 2 < argc) {
