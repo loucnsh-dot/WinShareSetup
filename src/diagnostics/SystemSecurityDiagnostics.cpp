@@ -1,6 +1,7 @@
 #include <windows.h>
 
 #include <sstream>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -56,8 +57,9 @@ RegValue ReadValue(HKEY root, const wchar_t* path, const wchar_t* name) {
         const auto text = reinterpret_cast<const wchar_t*>(data.data());
         int bytes = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
         if (bytes > 1) {
-            std::string utf8(static_cast<size_t>(bytes - 1), '\0');
+            std::string utf8(static_cast<size_t>(bytes), '\0');
             WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8.data(), bytes, nullptr, nullptr);
+            if (!utf8.empty() && utf8.back() == '\0') utf8.pop_back();
             out << utf8;
         }
     } else {
