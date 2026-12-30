@@ -357,7 +357,7 @@ std::string GetSmbConnectivity() {
         if (SUCCEEDED(hr) && collection) {
             IEnumVARIANT* enumerator = nullptr;
             IUnknown* unknown = nullptr;
-            hr = collection->_NewEnum(&unknown);
+            hr = collection->get__NewEnum(&unknown);
             if (SUCCEEDED(hr) && unknown) {
                 hr = unknown->QueryInterface(IID_IEnumVARIANT, reinterpret_cast<void**>(&enumerator));
                 unknown->Release();
