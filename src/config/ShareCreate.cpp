@@ -116,8 +116,14 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     if(p.empty()||name.empty()||user.empty()||backupPath.empty())return Fail("参数无效。");
     DWORD attr=GetFileAttributesW(p.c_str());
     if(attr==INVALID_FILE_ATTRIBUTES||(attr&FILE_ATTRIBUTE_DIRECTORY)==0)return Fail("目标目录不存在或不是文件夹。");
-    if(NetShareGetInfo(nullptr,name.data(),2,(LPBYTE*)nullptr)==NERR_Success)
+    LPBYTE existingShare = nullptr;
+    NET_API_STATUS existingStatus = NetShareGetInfo(nullptr, name.data(), 2, &existingShare);
+    if (existingStatus == NERR_Success) {
+        NetApiBufferFree(existingShare);
         return Fail("共享名已存在；不会覆盖现有共享。");
+    }
+    if (existingStatus != NERR_NetNameNotFound)
+        return Fail("检查共享名失败：" + Error(existingStatus));
     std::vector<BYTE> sid;std::string error;
     if(!Resolve(user,sid,error))return Fail(error);
     PSECURITY_DESCRIPTOR oldSd=nullptr;std::string oldSddl;
