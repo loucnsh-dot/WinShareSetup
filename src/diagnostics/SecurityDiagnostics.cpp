@@ -59,24 +59,27 @@ std::string ErrorText(DWORD error) {
     return Utf8(message);
 }
 
+std::string SidText(PSID sid) {
+    LPWSTR sidText = nullptr;
+    if (!sid || !ConvertSidToStringSidW(sid, &sidText))
+        return "SID:unresolved";
+    std::string result = "SID:" + Utf8(sidText);
+    LocalFree(sidText);
+    return result;
+}
+
 std::string AccountName(PSID sid) {
     DWORD nameSize = 0, domainSize = 0;
     SID_NAME_USE use{};
     LookupAccountSidW(nullptr, sid, nullptr, &nameSize, nullptr, &domainSize, &use);
     if (GetLastError() != ERROR_INSUFFICIENT_BUFFER)
-        return "SID:" + std::string("unresolved");
+        return SidText(sid);
 
     std::vector<wchar_t> name(nameSize);
     std::vector<wchar_t> domain(domainSize ? domainSize : 1);
     if (!LookupAccountSidW(nullptr, sid, name.data(), &nameSize,
         domain.data(), &domainSize, &use)) {
-        LPWSTR sidText = nullptr;
-        if (ConvertSidToStringSidW(sid, &sidText)) {
-            std::string result = "SID:" + Utf8(sidText);
-            LocalFree(sidText);
-            return result;
-        }
-        return "SID:unresolved";
+        return SidText(sid);
     }
     std::wstring full;
     if (domainSize && domain[0]) {
@@ -93,7 +96,24 @@ std::string MaskHex(DWORD mask) {
     return out.str();
 }
 
+DWORD MappedMask(DWORD mask, const char* kind) {
+    GENERIC_MAPPING mapping{};
+    if (std::string(kind) == "file") {
+        mapping = {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
+    } else if (std::string(kind) == "printer") {
+        mapping = {STANDARD_RIGHTS_READ | PRINTER_ACCESS_USE,
+                   STANDARD_RIGHTS_WRITE | PRINTER_ACCESS_USE,
+                   STANDARD_RIGHTS_EXECUTE | PRINTER_ACCESS_USE,
+                   PRINTER_ALL_ACCESS};
+    } else {
+        return mask;
+    }
+    MapGenericMask(&mask, &mapping);
+    return mask;
+}
+
 std::string Rights(DWORD mask, const char* kind) {
+    mask = MappedMask(mask, kind);
     std::vector<std::string> values;
     if (std::string(kind) == "share") {
         if ((mask & ACCESS_ALL) == ACCESS_ALL) {
@@ -129,6 +149,23 @@ std::string Rights(DWORD mask, const char* kind) {
     for (size_t i = 0; i < values.size(); ++i) {
         if (i) out << ',';
         out << Quote(values[i]);
+    }
+    return "[" + out.str() + "]";
+}
+
+std::string AceFlagNames(BYTE flags) {
+    std::vector<std::string> names;
+    if (flags & OBJECT_INHERIT_ACE) names.emplace_back("ObjectInherit");
+    if (flags & CONTAINER_INHERIT_ACE) names.emplace_back("ContainerInherit");
+    if (flags & NO_PROPAGATE_INHERIT_ACE) names.emplace_back("NoPropagateInherit");
+    if (flags & INHERIT_ONLY_ACE) names.emplace_back("InheritOnly");
+    if (flags & INHERITED_ACE) names.emplace_back("Inherited");
+    if (flags & SUCCESSFUL_ACCESS_ACE_FLAG) names.emplace_back("SuccessfulAccess");
+    if (flags & FAILED_ACCESS_ACE_FLAG) names.emplace_back("FailedAccess");
+    std::ostringstream out;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (i) out << ',';
+        out << Quote(names[i]);
     }
     return "[" + out.str() + "]";
 }
@@ -184,7 +221,9 @@ std::string DescribeAcl(PSECURITY_DESCRIPTOR descriptor, const char* kind) {
                 << ",\"principal\":" << Quote(sid ? AccountName(sid) : "Unsupported ACE")
                 << ",\"mask\":" << Quote(MaskHex(mask))
                 << ",\"rights\":" << Rights(mask, kind)
-                << ",\"flags\":" << static_cast<unsigned int>(header->AceFlags) << '}';
+                << ",\"flags\":" << static_cast<unsigned int>(header->AceFlags)
+                << ",\"flagNames\":" << AceFlagNames(header->AceFlags)
+                << ",\"aceTypeCode\":" << static_cast<unsigned int>(header->AceType) << '}';
         }
     }
     out << "]}";
