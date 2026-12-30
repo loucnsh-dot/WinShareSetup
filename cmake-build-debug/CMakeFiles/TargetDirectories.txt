@@ -1,3 +1,0 @@
-E:/work/private/c++/WinShareSetup/cmake-build-debug/CMakeFiles/WinShareSetup.dir
-E:/work/private/c++/WinShareSetup/cmake-build-debug/CMakeFiles/edit_cache.dir
-E:/work/private/c++/WinShareSetup/cmake-build-debug/CMakeFiles/rebuild_cache.dir
