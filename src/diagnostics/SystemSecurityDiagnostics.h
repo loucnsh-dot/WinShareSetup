@@ -4,4 +4,5 @@
 
 namespace winsharesetup {
 std::string BuildSystemSecurityDiagnostics();
+std::string BuildSecurityFindingsText();
 }
