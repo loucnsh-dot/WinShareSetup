@@ -503,33 +503,33 @@ std::string BuildDiagnosticReport() {
 
 std::string BuildServerDiagnosticReport() {
     std::ostringstream out;
-    out << "{\\n"
-        << "  \"schemaVersion\": 1,\\n"
-        << "  \"role\": \"server\",\\n"
-        << "  \"generatedAtUtc\": " << Quote(NowUtc()) << ",\\n"
-        << "  \"readOnly\": true,\\n"
-        << "  \"windows\": " << GetWindowsInfo() << ",\\n"
-        << "  \"networks\": " << GetNetworkInfo() << ",\\n"
-        << "  \"services\": " << GetServices() << ",\\n"
-        << "  \"tcp445\": " << GetSmbConnectivity() << ",\\n"
-        << "  \"shares\": " << GetShares() << ",\\n"
-        << "  \"shareSecurity\": " << BuildShareSecurityReport() << ",\\n"
-        << "  \"printers\": " << GetPrinters() << ",\\n"
-        << "  \"printerSecurity\": " << BuildPrinterSecurityReport() << ",\\n"
-        << "  \"systemSecurity\": " << BuildSystemSecurityDiagnostics() << "\\n"
-        << "}\\n";
+    out << "{\n"
+        << "  \"schemaVersion\": 1,\n"
+        << "  \"role\": \"server\",\n"
+        << "  \"generatedAtUtc\": " << Quote(NowUtc()) << ",\n"
+        << "  \"readOnly\": true,\n"
+        << "  \"windows\": " << GetWindowsInfo() << ",\n"
+        << "  \"networks\": " << GetNetworkInfo() << ",\n"
+        << "  \"services\": " << GetServices() << ",\n"
+        << "  \"tcp445\": " << GetSmbConnectivity() << ",\n"
+        << "  \"shares\": " << GetShares() << ",\n"
+        << "  \"shareSecurity\": " << BuildShareSecurityReport() << ",\n"
+        << "  \"printers\": " << GetPrinters() << ",\n"
+        << "  \"printerSecurity\": " << BuildPrinterSecurityReport() << ",\n"
+        << "  \"systemSecurity\": " << BuildSystemSecurityDiagnostics() << "\n"
+        << "}\n";
     return out.str();
 }
 
 std::string BuildClientDiagnosticReport(const std::string& server) {
     std::ostringstream probe;
-    probe << "{\\\"requestedServer\\\":" << Quote(server)
-          << ",\\\"targetSpecified\\\":" << (!server.empty() ? "true" : "false");
+    probe << "{\"requestedServer\":" << Quote(server)
+          << ",\"targetSpecified\":" << (!server.empty() ? "true" : "false");
     if (!server.empty()) {
         WSADATA data{};
         const int startup = WSAStartup(MAKEWORD(2, 2), &data);
         if (startup != 0) {
-            probe << ",\\\"dnsQueryOk\\\":false,\\\"tcp445Reachable\\\":false,\\\"error\\\":"
+            probe << ",\"dnsQueryOk\":false,\"tcp445Reachable\":false,\"error\":"
                   << Quote("Winsock initialization failed: " + std::to_string(startup));
         } else {
             ADDRINFOW hints{};
@@ -573,29 +573,29 @@ std::string BuildClientDiagnosticReport(const std::string& server) {
                 }
                 FreeAddrInfoW(addresses);
             }
-            probe << ",\\\"dnsQueryOk\\\":" << (resolved ? "true" : "false")
-                  << ",\\\"tcp445Reachable\\\":" << (connected ? "true" : "false");
-            if (!lastError.empty()) probe << ",\\\"error\\\":" << Quote(lastError);
+            probe << ",\"dnsQueryOk\":" << (resolved ? "true" : "false")
+                  << ",\"tcp445Reachable\":" << (connected ? "true" : "false");
+            if (!lastError.empty()) probe << ",\"error\":" << Quote(lastError);
             WSACleanup();
         }
     } else {
-        probe << ",\\\"dnsQueryOk\\\":null,\\\"tcp445Reachable\\\":null"
-              << ",\\\"note\\\":\\\"未指定服务器地址，只检查本机 SMB 客户端环境；不会推断远程连通性。\\\"";
+        probe << ",\"dnsQueryOk\":null,\"tcp445Reachable\":null"
+              << ",\"note\":\"未指定服务器地址，只检查本机 SMB 客户端环境；不会推断远程连通性。\"";
     }
     probe << "}";
 
     std::ostringstream out;
-    out << "{\\n"
-        << "  \"schemaVersion\": 1,\\n"
-        << "  \"role\": \"client\",\\n"
-        << "  \"generatedAtUtc\": " << Quote(NowUtc()) << ",\\n"
-        << "  \"readOnly\": true,\\n"
-        << "  \"windows\": " << GetWindowsInfo() << ",\\n"
-        << "  \"networks\": " << GetNetworkInfo() << ",\\n"
-        << "  \"services\": " << GetServices() << ",\\n"
-        << "  \"serverProbe\": " << probe.str() << ",\\n"
-        << "  \"systemSecurity\": " << BuildSystemSecurityDiagnostics() << "\\n"
-        << "}\\n";
+    out << "{\n"
+        << "  \"schemaVersion\": 1,\n"
+        << "  \"role\": \"client\",\n"
+        << "  \"generatedAtUtc\": " << Quote(NowUtc()) << ",\n"
+        << "  \"readOnly\": true,\n"
+        << "  \"windows\": " << GetWindowsInfo() << ",\n"
+        << "  \"networks\": " << GetNetworkInfo() << ",\n"
+        << "  \"services\": " << GetServices() << ",\n"
+        << "  \"serverProbe\": " << probe.str() << ",\n"
+        << "  \"systemSecurity\": " << BuildSystemSecurityDiagnostics() << "\n"
+        << "}\n";
     return out.str();
 }
 
