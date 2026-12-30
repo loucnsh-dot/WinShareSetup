@@ -93,7 +93,7 @@ int wmain(int argc, wchar_t* argv[]) {
             const std::string result = winsharesetup::CreateFolderShare(
                 ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]),
                 ToUtf8(argv[i + 4]), std::filesystem::path(argv[i + 5]).wstring(), confirmed);
-            std::cout << result;
+            return result.find("\\\"ok\\\":true") != std::string::npos ? 0 : 1;
             return result.find("\\"ok\\":true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
