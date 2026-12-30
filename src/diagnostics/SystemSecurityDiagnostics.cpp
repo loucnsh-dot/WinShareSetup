@@ -153,7 +153,7 @@ std::string BuildPolicyChecks() {
 }
 
 
-std::string BuildSecurityFindingsText() {
+std::string BuildSecurityFindingsTextImpl() {
     std::ostringstream out;
     const auto emit = [&](const char* level, const char* title, const char* detail) {
         out << level << "|" << title << "|" << detail << "\n";
@@ -200,6 +200,10 @@ std::string BuildSecurityFindingsText() {
 }
 
 } // namespace
+
+std::string BuildSecurityFindingsText() {
+    return BuildSecurityFindingsTextImpl();
+}
 
 std::string BuildSystemSecurityDiagnostics() {
     return "{\"registryChecks\":" + BuildRegistryChecks() +
