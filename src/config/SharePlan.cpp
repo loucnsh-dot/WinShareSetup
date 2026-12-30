@@ -56,7 +56,7 @@ std::string Utf8(const std::wstring& value) {
     if (value.empty()) return {};
     const int bytes = WideCharToMultiByte(CP_UTF8, 0, value.data(),
         static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
-    std::string result(static_cast<size_t>(bytes), '\\0');
+    std::string result(static_cast<size_t>(bytes), '\0');
     if (bytes) WideCharToMultiByte(CP_UTF8, 0, value.data(),
         static_cast<int>(value.size()), result.data(), bytes, nullptr, nullptr);
     return result;
@@ -148,9 +148,9 @@ std::string BuildSharePlan(const std::string& path,
         << "  \"ok\": true,\n"
         << "  \"mode\": \"plan\",\n"
         << "  \"readOnly\": true,\n"
-        << "  \"target\": {\"path\": " << Json(path)
+        << "  \"target\": {\"path\": " << Json(pathUtf8)
         << ", \"shareName\": " << Json(shareName)
-        << ", \"account\": " << Json(account)
+        << ", \"account\": " << Json(accountUtf8)
         << ", \"access\": " << Json(access) << "},\n"
         << "  \"validation\": {\"directoryExists\": true, \"accountExists\": true,"
         << " \"accountType\": \"User\", \"shareNameValid\": true},\n"
