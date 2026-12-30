@@ -42,7 +42,7 @@ int wmain(int argc, wchar_t* argv[]) {
 #ifndef WINSHARESETUP_VERSION
 #define WINSHARESETUP_VERSION "unknown"
 #endif
-            std::cout << "WinShareSetup " << WINSHARESETUP_VERSION << '\\n';
+            std::cout << "WinShareSetup " << WINSHARESETUP_VERSION << '\n';
             return 0;
         }
         if (arg == L"--help" || arg == L"-h") {
