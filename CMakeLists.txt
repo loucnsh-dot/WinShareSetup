@@ -16,6 +16,7 @@ add_executable(WinShareSetup
     src/config/SharePlan.cpp
     src/config/ShareBackup.cpp
     src/config/ShareAclPreview.cpp
+    src/config/ShareAclApply.cpp
 )
 
 target_include_directories(WinShareSetup PRIVATE
