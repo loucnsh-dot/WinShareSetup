@@ -190,11 +190,11 @@ void ShowCheck(const Console& console) {
         StatusLine(console, Color::Green, "[已读取]", "权限检查", "权限信息已收集；是否符合预期仍需结合账户需求判断");
     }
 
-    Line(console, Color::Cyan, "==================== 安全检查 ====================\\n");
+    Line(console, Color::Cyan, "==================== 安全检查 ====================\n");
     const std::string findings = BuildSecurityFindingsText();
     size_t start = 0;
     while (start < findings.size()) {
-        const size_t end = findings.find('\\n', start);
+        const size_t end = findings.find('\n', start);
         const std::string item = findings.substr(start, end == std::string::npos ? std::string::npos : end - start);
         const size_t first = item.find('|');
         const size_t second = first == std::string::npos ? std::string::npos : item.find('|', first + 1);
@@ -210,8 +210,8 @@ void ShowCheck(const Console& console) {
         if (end == std::string::npos) break;
         start = end + 1;
     }
-    Line(console, Color::Cyan, "==================================================\\n");
-    std::cout << "\\n说明：这是当前已实现的共享主机安全基线；待确认不等于异常。本次检查只读，不会修改系统。\\n";
+    Line(console, Color::Cyan, "==================================================\n");
+    std::cout << "\n说明：这是当前已实现的共享主机安全基线；待确认不等于异常。本次检查只读，不会修改系统。\n";
     Pause();
 }
 
