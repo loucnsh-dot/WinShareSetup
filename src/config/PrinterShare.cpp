@@ -4,6 +4,7 @@
 #include <aclapi.h>
 #include <sddl.h>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <vector>
 #include <string>
