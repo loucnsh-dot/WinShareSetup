@@ -1,8 +1,12 @@
 #include "SharePlan.h"
 
 #include <windows.h>
+#include <lm.h>
+#include <lmaccess.h>
+#include <lmshare.h>
 #include <sddl.h>
 
+#include <algorithm>
 #include <cctype>
 #include <sstream>
 #include <string>
@@ -87,9 +91,40 @@ bool ValidShareName(const std::string& name) {
     if (name.empty() || name.size() > 80 || name == "." || name == "..")
         return false;
     for (unsigned char c : name) {
-        if (!(std::isalnum(c) || c == '_' || c == '-')) return false;
+        const bool alpha = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+        const bool digit = c >= '0' && c <= '9';
+        if (!(alpha || digit || c == '_' || c == '-')) return false;
     }
     return true;
+}
+
+std::wstring NormalizePath(std::wstring value) {
+    std::replace(value.begin(), value.end(), L'/', L'\\');
+    while (value.size() > 3 && value.back() == L'\\') value.pop_back();
+    return value;
+}
+
+enum class AdminMembership { Yes, No, Unknown };
+
+AdminMembership IsLocalAdministrator(const std::wstring& account) {
+    const size_t slash = account.find_last_of(L"\\/");
+    const std::wstring user = slash == std::wstring::npos ? account : account.substr(slash + 1);
+    if (user.empty()) return AdminMembership::Unknown;
+    LPLOCALGROUP_USERS_INFO_0 groups = nullptr;
+    DWORD entries = 0, total = 0;
+    NET_API_STATUS status = NetUserGetLocalGroups(
+        nullptr, const_cast<LPWSTR>(user.c_str()), 0, LG_INCLUDE_INDIRECT,
+        reinterpret_cast<LPBYTE*>(&groups), MAX_PREFERRED_LENGTH, &entries, &total);
+    if (status != NERR_Success) return AdminMembership::Unknown;
+    AdminMembership result = AdminMembership::No;
+    for (DWORD i = 0; i < entries; ++i) {
+        if (_wcsicmp(groups[i].lgrui0_name, L"Administrators") == 0) {
+            result = AdminMembership::Yes;
+            break;
+        }
+    }
+    if (groups) NetApiBufferFree(groups);
+    return result;
 }
 
 std::string Failure(const std::string& message) {
@@ -142,6 +177,28 @@ std::string BuildSharePlan(const std::string& path,
         IsWellKnownSid(sid.data(), WinBuiltinAdministratorsSid))
         return Failure("不允许使用 Everyone、Guest 或 Administrators 作为共享登录账户。");
 
+    SHARE_INFO_2* shareInfo = nullptr;
+    const std::wstring wideShareName = Widen(shareName);
+    const NET_API_STATUS shareStatus = NetShareGetInfo(
+        nullptr, const_cast<LPWSTR>(wideShareName.c_str()), 2,
+        reinterpret_cast<LPBYTE*>(&shareInfo));
+    const bool shareExists = shareStatus == NERR_Success;
+    std::string shareOperation = "createSmbShare";
+    if (shareExists) {
+        const std::wstring currentPath = NormalizePath(shareInfo->shi2_path ? shareInfo->shi2_path : L"");
+        const std::wstring requestedPath = NormalizePath(widePath);
+        NetApiBufferFree(shareInfo);
+        if (_wcsicmp(currentPath.c_str(), requestedPath.c_str()) != 0)
+            return Failure("共享名已被其他目录占用；请更换共享名，工具不会覆盖现有共享。");
+        shareOperation = "useExistingSmbShare";
+    } else if (shareStatus != NERR_NetNameNotFound && shareStatus != ERROR_BAD_NETPATH) {
+        return Failure("检查现有共享失败：" + Error(shareStatus));
+    }
+
+    const AdminMembership adminMembership = IsLocalAdministrator(wideAccount);
+    const char* adminState = adminMembership == AdminMembership::Yes ? "true" :
+                             adminMembership == AdminMembership::No ? "false" : "null";
+
     const char* shareRight = access == "read" ? "Read" : "Change";
     const char* ntfsRight = access == "read" ? "ReadAndExecute" : "Modify";
 
@@ -155,9 +212,10 @@ std::string BuildSharePlan(const std::string& path,
         << ", \"account\": " << Json(accountUtf8)
         << ", \"access\": " << Json(access) << "},\n"
         << "  \"validation\": {\"directoryExists\": true, \"accountExists\": true,"
-        << " \"accountType\": \"User\", \"shareNameValid\": true},\n"
+        << " \"accountType\": \"User\", \"shareNameValid\": true, \"shareExists\": " << (shareExists ? "true" : "false")
+        << ", \"accountIsLocalAdministrator\": " << adminState << "},\n"
         << "  \"operations\": [\n"
-        << "    {\"type\": \"createSmbShare\", \"shareName\": " << Json(shareName)
+        << "    {\"type\": " << Json(shareOperation) << ", \"shareName\": " << Json(shareName)
         << ", \"path\": " << Json(path) << "},\n"
         << "    {\"type\": \"setSharePermission\", \"principal\": " << Json(account)
         << ", \"permission\": " << Json(shareRight) << "},\n"
@@ -168,6 +226,8 @@ std::string BuildSharePlan(const std::string& path,
         << "  ],\n"
         << "  \"safety\": ["
         << "\"本计划不会执行任何系统修改。\","
+        << (adminMembership == AdminMembership::Yes ? "\"指定账户属于本机 Administrators 组，建议改用专用普通账户。\"," : "")
+        << (adminMembership == AdminMembership::Unknown ? "\"无法确认指定账户的本机管理员组成员身份，执行前必须人工核实。\"," : "")
         << "\"执行时应保留现有 ACL，并在修改前备份原始安全描述符。\","
         << "\"若现有 Everyone/Guest 等宽泛权限仍然存在，新增专用账户不会自动消除它们。\","
         << "\"共享权限与 NTFS 权限共同生效，最终有效权限取两者交集。\"]\n"
