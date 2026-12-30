@@ -174,6 +174,27 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     e=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,merged,nullptr);
     LocalFree(merged);
     if(e!=ERROR_SUCCESS){LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);return Fail("写入 NTFS ACL 失败："+Error(e),Utf8(backupPath));}
+    // Verify that Windows stored exactly the DACL represented in the backup.
+    PSECURITY_DESCRIPTOR checkSd=nullptr;
+    DWORD checkError=GetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION,
+        nullptr,nullptr,nullptr,nullptr,&checkSd);
+    std::string actualDacl;
+    LPWSTR actualText=nullptr;
+    bool daclVerified=false;
+    if(checkError==ERROR_SUCCESS&&checkSd&&
+       ConvertSecurityDescriptorToStringSecurityDescriptorW(checkSd,SDDL_REVISION_1,
+          DACL_SECURITY_INFORMATION,&actualText,nullptr)) {
+        actualDacl=Utf8(actualText);
+        daclVerified=(actualDacl==expectedDaclSddl);
+    }
+    if(actualText)LocalFree(actualText);
+    if(checkSd)LocalFree(checkSd);
+    if(!daclVerified) {
+        GetSecurityDescriptorDacl(oldSd,&present,&oldDacl,&def);
+        DWORD rollback=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,oldDacl,nullptr);
+        LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
+        return Fail("写入后的 NTFS DACL 与备份校验值不一致，已"+std::string(rollback==ERROR_SUCCESS?"恢复原 ACL":"尝试恢复原 ACL（回滚失败："+Error(rollback)+"）")+"；未创建共享。",Utf8(backupPath));
+    }
     SHARE_INFO_502 info{};info.shi502_netname=name.data();info.shi502_type=STYPE_DISKTREE;
     info.shi502_max_uses=0xFFFFFFFFu;info.shi502_path=p.data();
     info.shi502_security_descriptor=newShare;
