@@ -13,6 +13,7 @@ add_executable(WinShareSetup
     main.cpp
     src/diagnostics/Diagnostics.cpp
     src/diagnostics/SecurityDiagnostics.cpp
+    src/config/SharePlan.cpp
 )
 
 target_include_directories(WinShareSetup PRIVATE
