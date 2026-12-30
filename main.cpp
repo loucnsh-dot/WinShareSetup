@@ -38,6 +38,13 @@ int wmain(int argc, wchar_t* argv[]) {
 
     for (int i = 1; i < argc; ++i) {
         const std::wstring arg = argv[i];
+        if (arg == L"--version" || arg == L"-v" || arg == L"ver") {
+#ifndef WINSHARESETUP_VERSION
+#define WINSHARESETUP_VERSION "unknown"
+#endif
+            std::cout << "WinShareSetup " << WINSHARESETUP_VERSION << '\\n';
+            return 0;
+        }
         if (arg == L"--help" || arg == L"-h") {
             std::cout << "WinShareSetup - read-only Windows sharing diagnostics\n"
                          "Usage:\n"
