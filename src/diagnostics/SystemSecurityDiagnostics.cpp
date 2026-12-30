@@ -409,6 +409,62 @@ std::string BuildSecurityFindingsTextImpl() {
     emit(hasSmbPolicy ? "信息" : "待确认", "SMB 安全策略注册表线索",
         hasSmbPolicy ? "发现部分 SMB 策略注册表值；来源和最终生效关系仍需通过策略结果集确认。" :
                        "未发现所检查的 SMB 策略注册表值；这不代表没有其他组策略。");
+    // Query only policy settings relevant to SMB sharing and Windows Firewall.
+    // Do not enumerate unrelated computer policies.
+    const CommandResult rsop = RunPowerShell(
+        L"$targets = @("
+        L"@{ Key='SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanServer'; Names=@('RequireSecuritySignature','EnableSecuritySignature','SMB1') },"
+        L"@{ Key='SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation'; Names=@('RequireSecuritySignature','EnableSecuritySignature','AllowInsecureGuestAuth') },"
+        L"@{ Key='SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile'; Names=@('EnableFirewall') },"
+        L"@{ Key='SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile'; Names=@('EnableFirewall') },"
+        L"@{ Key='SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile'; Names=@('EnableFirewall') },"
+        L"@{ Key='SYSTEM\\CurrentControlSet\\Control\\Lsa'; Names=@('restrictanonymous','restrictanonymoussam') }"
+        L"); "
+        L"$items = Get-CimInstance -Namespace 'root/RSOP/Computer' -ClassName 'RSOP_RegistryPolicySetting' -ErrorAction Stop | "
+        L"Where-Object { $key = $_.registryKey.TrimStart('\\'); "
+        L"$target = $targets | Where-Object { $_.Key -ieq $key } | Select-Object -First 1; "
+        L"$null -ne $target -and $target.Names -contains $_.valueName }; "
+        L"foreach ($item in $items) { "
+        L"$hex = [BitConverter]::ToString([byte[]]$item.value).Replace('-', ''); "
+        L"Write-Output ('RSOP|' + $item.registryKey + '|' + $item.valueName + '|' + "
+        L"$item.valueType + '|' + $item.precedence + '|' + $item.GPOID + '|' + "
+        L"$item.deleted + '|' + $hex) }");
+    if (!rsop.ok) {
+        emit("待确认", "相关组策略结果集读取失败",
+             "无法读取 SMB 共享和 Windows 防火墙相关的计算机策略结果；这不代表没有组策略。");
+    } else {
+        size_t matched = 0;
+        size_t winning = 0;
+        std::istringstream rsopLines(rsop.output);
+        std::string rsopLine;
+        while (std::getline(rsopLines, rsopLine)) {
+            rsopLine = Trim(rsopLine);
+            if (rsopLine.rfind("RSOP|", 0) != 0) continue;
+            std::vector<std::string> fields;
+            std::istringstream fieldStream(rsopLine);
+            std::string field;
+            while (std::getline(fieldStream, field, '|')) fields.push_back(field);
+            if (fields.size() < 8) continue;
+            ++matched;
+            unsigned long precedence = 0;
+            try { precedence = std::stoul(fields[4]); } catch (...) {}
+            if (precedence == 1) ++winning;
+            const std::string detail = fields[1] + "\\" + fields[2] +
+                "；优先级 " + fields[4] + (fields[5].empty() ? "" : "；策略来源 " + fields[5]) +
+                "；类型 " + fields[3] + "；数据 " + fields[7] +
+                (fields[6] == "True" ? "；该策略项标记为删除" : "");
+            emit(precedence == 1 ? "信息" : "次要", "已应用的共享安全相关策略", detail.c_str());
+        }
+        if (matched == 0) {
+            emit("信息", "未发现相关计算机组策略项",
+                 "RSoP 查询成功，但 SMB 共享、防火墙及匿名访问相关的目标策略项没有匹配记录；不影响有效配置检测结果。");
+        } else {
+            const std::string detail = "仅列出与共享安全相关的策略项，共 " +
+                std::to_string(matched) + " 项，其中优先级为 1 的胜出项 " +
+                std::to_string(winning) + " 项。";
+            emit("信息", "共享安全相关组策略结果", detail.c_str());
+        }
+    }
     return out.str();
 }
 
