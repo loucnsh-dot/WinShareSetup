@@ -14,6 +14,7 @@
 #include <objbase.h>
 
 #include <algorithm>
+#include <cwctype>
 #include <cstdint>
 #include <iomanip>
 #include <iterator>
@@ -310,14 +311,14 @@ bool HasTcp445Listener(bool& queryOk) {
 
 bool PortSpecContains445(const std::wstring& spec) {
     std::wstring value = spec;
-    std::transform(value.begin(), value.end(), value.begin(), towupper);
+    std::transform(value.begin(), value.end(), value.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towupper(ch)); });
     if (value == L"ANY" || value == L"*") return true;
     size_t start = 0;
     while (start < value.size()) {
         size_t end = value.find(L',', start);
         std::wstring token = value.substr(start, end == std::wstring::npos ? end : end - start);
-        while (!token.empty() && iswspace(token.front())) token.erase(token.begin());
-        while (!token.empty() && iswspace(token.back())) token.pop_back();
+        while (!token.empty() && std::iswspace(token.front())) token.erase(token.begin());
+        while (!token.empty() && std::iswspace(token.back())) token.pop_back();
         const size_t dash = token.find(L'-');
         try {
             if (dash == std::wstring::npos) {
@@ -341,6 +342,8 @@ std::string GetSmbConnectivity() {
     const bool uninit = SUCCEEDED(initHr);
     bool rulesQueryOk = false;
     unsigned allowCount = 0, blockCount = 0, disabledCount = 0, otherProfileCount = 0;
+    unsigned activeAllowCount = 0, activeBlockCount = 0;
+    long activeProfiles = 0;
     std::vector<std::string> rules;
     HRESULT hr = (FAILED(initHr) && initHr != RPC_E_CHANGED_MODE) ? initHr : S_OK;
     INetFwPolicy2* policy = nullptr;
@@ -348,6 +351,7 @@ std::string GetSmbConnectivity() {
         hr = CoCreateInstance(CLSID_NetFwPolicy2, nullptr, CLSCTX_INPROC_SERVER,
                               IID_INetFwPolicy2, reinterpret_cast<void**>(&policy));
     if (SUCCEEDED(hr) && policy) {
+        policy->get_CurrentProfileTypes(&activeProfiles);
         INetFwRules* collection = nullptr;
         hr = policy->get_Rules(&collection);
         if (SUCCEEDED(hr) && collection) {
@@ -380,9 +384,10 @@ std::string GetSmbConnectivity() {
                         if (ok && protocol == NET_FW_IP_PROTOCOL_TCP &&
                             direction == NET_FW_RULE_DIR_IN &&
                             PortSpecContains445(ports ? ports : L"")) {
+                            const bool appliesNow = (profiles & activeProfiles) != 0;
                             if (enabled == VARIANT_FALSE) ++disabledCount;
-                            else if (action == NET_FW_ACTION_ALLOW) ++allowCount;
-                            else if (action == NET_FW_ACTION_BLOCK) ++blockCount;
+                            else if (action == NET_FW_ACTION_ALLOW) { ++allowCount; if (appliesNow) ++activeAllowCount; }
+                            else if (action == NET_FW_ACTION_BLOCK) { ++blockCount; if (appliesNow) ++activeBlockCount; }
                             else ++otherProfileCount;
                             if (rules.size() < 100) {
                                 rule->get_Name(&name);
@@ -394,7 +399,8 @@ std::string GetSmbConnectivity() {
                                       << ",\"enabled\":" << (enabled == VARIANT_TRUE ? "true" : "false")
                                       << ",\"action\":" << Quote(action == NET_FW_ACTION_ALLOW ? "Allow" :
                                             action == NET_FW_ACTION_BLOCK ? "Block" : "Other")
-                                      << ",\"profiles\":" << profiles << '}';
+                                      << ",\"profiles\":" << profiles
+                                      << ",\"appliesToCurrentProfile\":" << (appliesNow ? "true" : "false") << '}';
                                 rules.push_back(entry.str());
                             }
                         }
@@ -418,6 +424,9 @@ std::string GetSmbConnectivity() {
         << ",\"firewallRuleQueryOk\":" << (rulesQueryOk ? "true" : "false")
         << ",\"enabledAllowTcp445InboundRules\":" << allowCount
         << ",\"enabledBlockTcp445InboundRules\":" << blockCount
+        << ",\"activeProfileTypes\":" << activeProfiles
+        << ",\"activeProfileAllowRules\":" << activeAllowCount
+        << ",\"activeProfileBlockRules\":" << activeBlockCount
         << ",\"disabledTcp445InboundRules\":" << disabledCount
         << ",\"matchedRuleCount\":" << (allowCount + blockCount + disabledCount + otherProfileCount)
         << ",\"rules\":[";
