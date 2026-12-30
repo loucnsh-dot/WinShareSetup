@@ -10,14 +10,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
 
-#pragma comment(lib, "netapi32.lib")
-#pragma comment(lib, "advapi32.lib")
-#pragma comment(lib, "winspool.lib")
-#pragma comment(lib, "ole32.lib")
 
 namespace winsharesetup {
 namespace {
@@ -236,56 +233,51 @@ std::string GetShares() {
 
 std::string GetServices() {
     const wchar_t* wanted[] = {L"LanmanServer", L"LanmanWorkstation", L"Spooler", L"RpcSs"};
-    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_ENUMERATE_SERVICE);
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm) {
         return "{\"ok\":false,\"error\":" + Quote(Win32Error(GetLastError())) +
                ",\"items\":[]}";
     }
 
-    DWORD bytesNeeded = 0, count = 0, resume = 0;
-    EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, SERVICE_WIN32,
-                          SERVICE_STATE_ALL, nullptr, 0, &bytesNeeded, &count,
-                          &resume, nullptr);
-    std::vector<BYTE> buffer(bytesNeeded);
-    if (buffer.empty() || !EnumServicesStatusExW(
-            scm, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_STATE_ALL,
-            buffer.data(), static_cast<DWORD>(buffer.size()), &bytesNeeded,
-            &count, &resume, nullptr)) {
-        DWORD error = GetLastError();
-        CloseServiceHandle(scm);
-        return "{\"ok\":false,\"error\":" + Quote(Win32Error(error)) +
-               ",\"items\":[]}";
-    }
-
-    auto services = reinterpret_cast<ENUM_SERVICE_STATUS_PROCESSW*>(buffer.data());
     std::ostringstream out;
     out << "{\"ok\":true,\"items\":[";
-    bool first = true;
-    for (DWORD i = 0; i < count; ++i) {
-        bool selected = false;
-        for (const auto* name : wanted) {
-            if (_wcsicmp(services[i].lpServiceName, name) == 0) selected = true;
+    for (size_t i = 0; i < std::size(wanted); ++i) {
+        if (i) out << ',';
+        SC_HANDLE service = OpenServiceW(
+            scm, wanted[i], SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG);
+        if (!service) {
+            const DWORD error = GetLastError();
+            out << "{\"name\":" << Quote(Utf8(wanted[i]))
+                << ",\"installed\":false,\"error\":"
+                << Quote(Win32Error(error)) << '}';
+            continue;
         }
-        if (!selected) continue;
 
-        SC_HANDLE service = OpenServiceW(scm, services[i].lpServiceName, SERVICE_QUERY_CONFIG);
-        DWORD configBytes = 0, startType = 0;
-        if (service) {
-            QueryServiceConfigW(service, nullptr, 0, &configBytes);
-            std::vector<BYTE> configBuffer(configBytes);
-            if (!configBuffer.empty()) {
-                auto config = reinterpret_cast<QUERY_SERVICE_CONFIGW*>(configBuffer.data());
-                if (QueryServiceConfigW(service, config, configBytes, &configBytes))
-                    startType = config->dwStartType;
-            }
-            CloseServiceHandle(service);
+        SERVICE_STATUS_PROCESS status{};
+        DWORD bytesNeeded = 0;
+        const bool statusOk = QueryServiceStatusEx(
+            service, SC_STATUS_PROCESS_INFO,
+            reinterpret_cast<LPBYTE>(&status), sizeof(status), &bytesNeeded) != FALSE;
+
+        DWORD configBytes = 0;
+        QueryServiceConfigW(service, nullptr, 0, &configBytes);
+        std::vector<BYTE> configBuffer(configBytes);
+        DWORD startType = 0;
+        if (!configBuffer.empty()) {
+            auto config = reinterpret_cast<QUERY_SERVICE_CONFIGW*>(configBuffer.data());
+            if (QueryServiceConfigW(service, config, configBytes, &configBytes))
+                startType = config->dwStartType;
         }
-        if (!first) out << ',';
-        first = false;
-        out << "{\"name\":" << Quote(Utf8(services[i].lpServiceName))
-            << ",\"displayName\":" << Quote(Utf8(services[i].lpDisplayName))
-            << ",\"state\":" << Quote(ServiceState(services[i].ServiceStatusProcess.dwCurrentState))
-            << ",\"startType\":" << Quote(StartType(startType)) << '}';
+
+        out << "{\"name\":" << Quote(Utf8(wanted[i]))
+            << ",\"installed\":true"
+            << ",\"state\":" << Quote(statusOk
+                ? ServiceState(status.dwCurrentState) : "Unknown")
+            << ",\"startType\":" << Quote(StartType(startType));
+        if (!statusOk)
+            out << ",\"statusError\":" << Quote(Win32Error(GetLastError()));
+        out << '}';
+        CloseServiceHandle(service);
     }
     out << "]}";
     CloseServiceHandle(scm);
