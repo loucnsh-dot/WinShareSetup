@@ -155,7 +155,7 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     LocalFree(merged);
     if(e!=ERROR_SUCCESS){LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);return Fail("写入 NTFS ACL 失败："+Error(e),Utf8(backupPath));}
     SHARE_INFO_502 info{};info.shi502_netname=name.data();info.shi502_type=STYPE_DISKTREE;
-    info.shi502_max_uses=SHARE_MAX_USES_UNLIMITED;info.shi502_path=p.data();
+    info.shi502_max_uses=0xFFFFFFFFu;info.shi502_path=p.data();
     info.shi502_security_descriptor=newShare;
     DWORD parm=0;NET_API_STATUS ns=NetShareAdd(nullptr,502,(LPBYTE)&info,&parm);
     if(ns!=NERR_Success){
