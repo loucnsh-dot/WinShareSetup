@@ -99,6 +99,12 @@ std::string BuildRegistryChecks() {
         {"SMB client enable signing", L"SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters", L"EnableSecuritySignature"},
         {"LAN Manager anonymous restriction", L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"restrictanonymous"},
         {"SAM anonymous restriction", L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"restrictanonymoussam"},
+        {"Local account sharing model (forceguest)", L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"forceguest"},
+        {"Blank password network logon restriction", L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"LimitBlankPasswordUse"},
+        {"Everyone includes anonymous", L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"EveryoneIncludesAnonymous"},
+        {"Restrict null session access", L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"RestrictNullSessAccess"},
+        {"Null session shares", L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"NullSessionShares"},
+        {"Null session pipes", L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"NullSessionPipes"},
         {"Firewall Domain profile", L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\DomainProfile", L"EnableFirewall"},
         {"Firewall Private profile", L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile", L"EnableFirewall"},
         {"Firewall Public profile", L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile", L"EnableFirewall"}
@@ -418,7 +424,8 @@ std::string BuildSecurityFindingsTextImpl() {
         L"@{ Key='SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile'; Names=@('EnableFirewall') },"
         L"@{ Key='SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile'; Names=@('EnableFirewall') },"
         L"@{ Key='SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile'; Names=@('EnableFirewall') },"
-        L"@{ Key='SYSTEM\\CurrentControlSet\\Control\\Lsa'; Names=@('restrictanonymous','restrictanonymoussam') }"
+        L"@{ Key='SYSTEM\\CurrentControlSet\\Control\\Lsa'; Names=@('restrictanonymous','restrictanonymoussam','forceguest','LimitBlankPasswordUse','EveryoneIncludesAnonymous') },"
+        L"@{ Key='SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters'; Names=@('RestrictNullSessAccess','NullSessionShares','NullSessionPipes') }"
         L"); "
         L"$items = Get-CimInstance -Namespace 'root/RSOP/Computer' -ClassName 'RSOP_RegistryPolicySetting' -ErrorAction Stop | "
         L"Where-Object { $key = $_.registryKey.TrimStart('\\'); "
