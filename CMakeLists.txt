@@ -63,4 +63,5 @@ target_link_libraries(WinShareSetup PRIVATE
     winspool
     uuid
     iphlpapi
+    ws2_32
 )
