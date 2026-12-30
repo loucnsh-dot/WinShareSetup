@@ -7,6 +7,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 namespace winsharesetup {
 namespace {
@@ -157,6 +158,71 @@ std::string BuildPolicyChecks() {
 
 
 
+
+struct CommandResult {
+    bool ok = false;
+    DWORD exitCode = STILL_ACTIVE;
+    std::string output;
+};
+
+CommandResult RunPowerShell(const std::wstring& command) {
+    CommandResult result;
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE readPipe = nullptr, writePipe = nullptr;
+    if (!CreatePipe(&readPipe, &writePipe, &sa, 0)) return result;
+    SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+
+    std::wstring full = L"powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" +
+                        command + L"\"";
+    std::vector<wchar_t> mutableCommand(full.begin(), full.end());
+    mutableCommand.push_back(L'\0');
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = writePipe;
+    si.hStdError = writePipe;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi{};
+    const BOOL created = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE,
+        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(writePipe);
+    if (!created) {
+        CloseHandle(readPipe);
+        return result;
+    }
+
+    const DWORD wait = WaitForSingleObject(pi.hProcess, 15000);
+    if (wait == WAIT_OBJECT_0) {
+        GetExitCodeProcess(pi.hProcess, &result.exitCode);
+        char buffer[1024];
+        DWORD read = 0;
+        while (ReadFile(readPipe, buffer, sizeof(buffer), &read, nullptr) && read)
+            result.output.append(buffer, buffer + read);
+        result.ok = result.exitCode == 0;
+    } else {
+        TerminateProcess(pi.hProcess, ERROR_TIMEOUT);
+    }
+    CloseHandle(readPipe);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return result;
+}
+
+std::string Trim(std::string value) {
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const auto last = value.find_last_not_of(" \t\r\n");
+    return value.substr(first, last - first + 1);
+}
+
+std::string Lower(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
+        [](unsigned char ch) { return static_cast<char>(tolower(ch)); });
+    return value;
+}
+
 struct FirewallState {
     bool ok = false;
     bool activeKnown = false;
@@ -230,25 +296,39 @@ std::string BuildSecurityFindingsTextImpl() {
     const auto emit = [&](const char* level, const char* title, const char* detail) {
         out << level << "|" << title << "|" << detail << "\n";
     };
-    // SMB1 registry value is retained as evidence only; it is not authoritative.
-    const RegValue smb1 = ReadValue(HKEY_LOCAL_MACHINE,
-        L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"SMB1");
+    // Query the effective SMB server setting and the Windows optional feature.
+    const CommandResult smbServer = RunPowerShell(
+        L"(Get-SmbServerConfiguration).EnableSMB1Protocol");
+    const CommandResult smbFeature = RunPowerShell(
+        L"(Get-WindowsOptionalFeature -Online -FeatureName SMB1Protocol).State");
+    const std::string serverValue = Lower(Trim(smbServer.output));
+    const std::string featureValue = Lower(Trim(smbFeature.output));
+    const bool serverKnown = smbServer.ok &&
+        (serverValue == "true" || serverValue == "false");
+    const bool featureKnown = smbFeature.ok &&
+        (featureValue == "enabled" || featureValue == "disabled" ||
+         featureValue == "enablepending" || featureValue == "disablepending");
+    if (serverKnown && featureKnown) {
+        const bool serverEnabled = serverValue == "true";
+        const bool featureEnabled = featureValue == "enabled" ||
+                                    featureValue == "enablepending";
+        if (serverEnabled && featureEnabled)
+            emit("高危", "SMB1 协议已启用", "SMB Server 有效配置和 Windows 可选功能均显示 SMB1 已启用；建议关闭 SMB1。");
+        else if (!serverEnabled && !featureEnabled)
+            emit("正常", "SMB1 协议已关闭", "SMB Server 有效配置和 Windows 可选功能均显示 SMB1 已关闭。");
+        else
+            emit("待确认", "SMB1 状态不一致", "SMB Server 有效配置与 Windows 可选功能状态不一致；需要检查系统组件状态并重启后复核。");
+    } else {
+        emit("待确认", "SMB1 实际状态读取失败",
+             "未能同时读取 SMB Server 有效配置和 Windows 可选功能状态；请以管理员权限运行并确认 PowerShell SMB/DISM 命令可用。");
+    }
+
     const RegValue smb1Policy = ReadValue(HKEY_LOCAL_MACHINE,
         L"SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanServer", L"SMB1");
-    if (smb1.readable && smb1.value == "1")
-        emit("待确认", "SMB1 注册表值与实际状态可能不一致",
-             "注册表 SMB1=1 不能单独证明 SMB1 已启用；需要以 SMB Server 有效配置和 Windows 可选功能状态交叉验证。");
-    else if (smb1.readable && smb1.value == "0")
-        emit("待确认", "SMB1 注册表值为关闭",
-             "注册表值不是最终判定依据，仍需核对 SMB Server 有效配置和 Windows 可选功能状态。");
-    else
-        emit("待确认", "SMB1 注册表未显式配置",
-             "缺少注册表值不代表 SMB1 已关闭；需要检查系统功能和服务有效配置。");
-
     if (smb1Policy.readable)
-        emit("信息", "检测到 SMB1 组策略配置", "发现相关策略注册表值；需结合策略结果集确认其是否生效。");
+        emit("信息", "检测到 SMB1 相关策略注册表值", "发现策略注册表配置；仍需结合组策略结果集确认来源和是否生效。");
     else
-        emit("信息", "未发现 SMB1 专项组策略值", "这只表示该策略注册表值不存在，不代表没有其他组策略或安全软件策略。");
+        emit("信息", "未发现 SMB1 专项策略注册表值", "仅表示该策略值不存在，不代表没有其他组策略。");
 
     const FirewallState firewall = ReadFirewallState();
     const char* names[] = {"域网络防火墙", "专用网络防火墙", "公用网络防火墙"};
