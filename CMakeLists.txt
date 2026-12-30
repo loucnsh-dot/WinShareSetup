@@ -1,6 +1,26 @@
 cmake_minimum_required(VERSION 3.20)
 project(WinShareSetup VERSION 0.1.0 LANGUAGES CXX)
 
+find_package(Git QUIET)
+if(GIT_FOUND)
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} rev-parse --short=8 HEAD
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE WINSHARESETUP_GIT_COMMIT
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+endif()
+if(NOT WINSHARESETUP_GIT_COMMIT)
+    set(WINSHARESETUP_GIT_COMMIT "unknown")
+endif()
+
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/build_info.h.in
+    ${CMAKE_CURRENT_BINARY_DIR}/build_info.h
+    @ONLY
+)
+
 if(NOT WIN32)
     message(FATAL_ERROR "WinShareSetup currently supports Windows only.")
 endif()
