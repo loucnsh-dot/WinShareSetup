@@ -6,6 +6,7 @@
 #include <sddl.h>
 
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -117,7 +118,7 @@ std::string Fail(const std::string& message) {
 std::string RestoreCreatedShare(const std::string& shareName,const std::string& account,
                                 const std::wstring& backupPath,bool confirmed) {
     if(!confirmed) return Fail("拒绝执行：必须显式提供 --confirm。");
-    std::ifstream f(backupPath,std::ios::binary);
+    std::ifstream f(std::filesystem::path(backupPath),std::ios::binary);
     if(!f) return Fail("无法读取备份文件。");
     std::string json((std::istreambuf_iterator<char>(f)),{});
     std::string mode,path,name,sddl;
