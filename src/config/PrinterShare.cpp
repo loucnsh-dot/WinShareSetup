@@ -19,7 +19,21 @@ std::string E(DWORD e){wchar_t* b=nullptr;DWORD n=FormatMessageW(FORMAT_MESSAGE_
 bool Sddl(PSECURITY_DESCRIPTOR sd,std::string& out){LPWSTR p=nullptr;if(!sd||!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd,SDDL_REVISION_1,OWNER_SECURITY_INFORMATION|GROUP_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION,&p,nullptr))return false;out=U(p);LocalFree(p);return true;}
 bool WriteNew(const std::wstring& p,const std::string& s,std::string& err){HANDLE h=CreateFileW(p.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);if(h==INVALID_HANDLE_VALUE){err="备份文件创建失败（不会覆盖）："+E(GetLastError());return false;}DWORD n=0;BOOL ok=WriteFile(h,s.data(),(DWORD)s.size(),&n,nullptr);DWORD e=ok?0:GetLastError();CloseHandle(h);if(!ok||n!=s.size()){DeleteFileW(p.c_str());err="备份写入失败："+E(e);return false;}return true;}
 bool OpenPrinterAccess(const std::wstring& name,DWORD access,HANDLE& h,std::string& err){PRINTER_DEFAULTSW d{};d.DesiredAccess=access;if(!OpenPrinterW((LPWSTR)name.c_str(),&h,&d)){DWORD e=GetLastError();err="OpenPrinterW(DesiredAccess="+std::to_string(access)+") 失败："+E(e)+"（错误码 "+std::to_string(e)+"）";return false;}return true;}
-bool SetPrinterSecurity(const std::wstring& name,PSECURITY_DESCRIPTOR sd,std::string& err){PRINTER_DEFAULTSW d{};d.DesiredAccess=WRITE_DAC;HANDLE h=nullptr;if(!OpenPrinterW((LPWSTR)name.c_str(),&h,&d)){DWORD e=GetLastError();err="OpenPrinterW(WRITE_DAC) 失败："+E(e)+"（错误码 "+std::to_string(e)+"）";return false;}PRINTER_INFO_3 info{};info.pSecurityDescriptor=sd;BOOL ok=SetPrinterW(h,3,(LPBYTE)&info,0);DWORD e=ok?0:GetLastError();ClosePrinter(h);if(!ok){err="SetPrinterW(Level=3) 修改 DACL 失败："+E(e)+"（错误码 "+std::to_string(e)+"）";return false;}return true;}
+bool SetPrinterSecurity(const std::wstring& name,PSECURITY_DESCRIPTOR sd,std::string& err){
+BOOL present=FALSE,def=FALSE;PACL dacl=nullptr;
+if(!sd||!GetSecurityDescriptorDacl(sd,&present,&dacl,&def)||!present||!dacl){err="提取打印机 DACL 失败或 DACL 缺失。";return false;}
+auto absolute=(PSECURITY_DESCRIPTOR)LocalAlloc(LPTR,SECURITY_DESCRIPTOR_MIN_LENGTH);
+if(!absolute||!InitializeSecurityDescriptor(absolute,SECURITY_DESCRIPTOR_REVISION)||!SetSecurityDescriptorDacl(absolute,TRUE,dacl,def)){DWORD e=GetLastError();if(absolute)LocalFree(absolute);err="构造仅包含 DACL 的安全描述符失败："+E(e);return false;}
+SECURITY_DESCRIPTOR_CONTROL control{};DWORD revision=0;
+if(GetSecurityDescriptorControl(sd,&control,&revision)&&(control&SE_DACL_PROTECTED))SetSecurityDescriptorControl(absolute,SE_DACL_PROTECTED,SE_DACL_PROTECTED);
+DWORD bytes=0;MakeSelfRelativeSD(absolute,nullptr,&bytes);
+auto daclOnly=bytes?(PSECURITY_DESCRIPTOR)LocalAlloc(LMEM_FIXED,bytes):nullptr;
+BOOL built=daclOnly&&MakeSelfRelativeSD(absolute,daclOnly,&bytes);LocalFree(absolute);
+if(!built){DWORD e=GetLastError();if(daclOnly)LocalFree(daclOnly);err="生成 DACL-only 自相对安全描述符失败："+E(e);return false;}
+PRINTER_DEFAULTSW d{};d.DesiredAccess=WRITE_DAC;HANDLE h=nullptr;
+if(!OpenPrinterW((LPWSTR)name.c_str(),&h,&d)){DWORD e=GetLastError();LocalFree(daclOnly);err="OpenPrinterW(WRITE_DAC) 失败："+E(e)+"（错误码 "+std::to_string(e)+"）";return false;}
+PRINTER_INFO_3 info{};info.pSecurityDescriptor=daclOnly;BOOL ok=SetPrinterW(h,3,(LPBYTE)&info,0);DWORD e=ok?0:GetLastError();ClosePrinter(h);LocalFree(daclOnly);
+if(!ok){err="SetPrinterW(Level=3, DACL-only) 修改 DACL 失败："+E(e)+"（错误码 "+std::to_string(e)+"）";return false;}return true;}
 std::string AccessHex(DWORD x){char z[16]{};sprintf(z,"%08lX",(unsigned long)x);return z;}
 bool ReadPrinterInfoLevel3(HANDLE h,std::vector<BYTE>& b,PSECURITY_DESCRIPTOR& sd,std::string& err){DWORD n=0;SetLastError(ERROR_SUCCESS);BOOL probe=GetPrinterW(h,3,nullptr,0,&n);DWORD pe=GetLastError();if(!n){err="GetPrinterW(Level=3, size probe) 失败：返回值="+std::to_string((int)probe)+"，"+E(pe)+"（错误码 "+std::to_string(pe)+"）";return false;}b.resize(n);SetLastError(ERROR_SUCCESS);if(!GetPrinterW(h,3,b.data(),n,&n)){DWORD e=GetLastError();err="GetPrinterW(Level=3, data read) 失败："+E(e)+"（错误码 "+std::to_string(e)+"）";return false;}auto p=(PRINTER_INFO_3*)b.data();sd=p->pSecurityDescriptor;if(!sd){err="GetPrinterW(Level=3) 未返回安全描述符。";return false;}return true;}
 bool ReadPrinterSecurity(const std::wstring& name,std::vector<BYTE>& b,PSECURITY_DESCRIPTOR& sd,std::string& err){PRINTER_DEFAULTSW d{};d.DesiredAccess=READ_CONTROL;HANDLE h=nullptr;if(!OpenPrinterW((LPWSTR)name.c_str(),&h,&d)){DWORD e=GetLastError();err="OpenPrinterW(READ_CONTROL) 失败："+E(e)+"（错误码 "+std::to_string(e)+"）";return false;}bool ok=ReadPrinterInfoLevel3(h,b,sd,err);ClosePrinter(h);return ok;}
