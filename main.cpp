@@ -1,5 +1,6 @@
 #include "diagnostics/Diagnostics.h"
 #include "config/SharePlan.h"
+#include "config/ShareBackup.h"
 
 #include <windows.h>
 
@@ -38,6 +39,26 @@ int wmain(int argc, wchar_t* argv[]) {
                          "Usage:\n"
                          "  WinShareSetup [--output <report.json>]\n"
                          "  WinShareSetup --plan-share <folder> <share-name> <account> <read|change>\n";
+            return 0;
+        }
+        if (arg == L"--backup-share" && i + 2 < argc) {
+            const std::string backup = winsharesetup::BuildShareBackup(ToUtf8(argv[i + 1]));
+            if (backup.find("\\"ok\\": true") == std::string::npos) {
+                std::cout << backup;
+                return 1;
+            }
+            const std::filesystem::path backupPath(argv[i + 2]);
+            std::ofstream file(backupPath, std::ios::binary);
+            if (!file) {
+                std::cerr << "Unable to open backup file: " << ToUtf8(backupPath.wstring()) << '\\n';
+                return 1;
+            }
+            file.write(backup.data(), static_cast<std::streamsize>(backup.size()));
+            if (!file) {
+                std::cerr << "Failed while writing backup file: " << ToUtf8(backupPath.wstring()) << '\\n';
+                return 1;
+            }
+            std::cout << "Share backup written to: " << ToUtf8(backupPath.wstring()) << '\\n';
             return 0;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
