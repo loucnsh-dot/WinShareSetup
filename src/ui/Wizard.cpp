@@ -228,6 +228,32 @@ void ShowCheck(const Console& console) {
 }
 
 
+void ShowServerDiagnostic(const Console& console) {
+    std::cout << "\\n正在执行服务端诊断（只读）...\\n";
+    const std::string report = BuildServerDiagnosticReport();
+    Line(console, Color::Cyan, "\\n========== 服务端诊断报告 ==========\\n");
+    std::cout << report << "\\n";
+    std::cout << "说明：服务端检查本机共享服务、TCP 445、防火墙规则、共享与 NTFS ACL。\\n"
+              << "本机检查不能代替其他设备的远程连接测试。\\n";
+    Pause();
+}
+
+void ShowClientDiagnostic(const Console& console) {
+    std::string server;
+    std::cout << "\\n========== 客户端诊断 ==========\\n"
+              << "输入要访问的服务端计算机名或 IP；留空则只检查本机客户端环境。\\n"
+              << "服务端地址：";
+    std::getline(std::cin, server);
+    std::cout << "\\n正在执行客户端诊断（只读）...\\n";
+    const std::string report = BuildClientDiagnosticReport(server);
+    Line(console, Color::Cyan, "\\n========== 客户端诊断报告 ==========\\n");
+    std::cout << report << "\\n";
+    std::cout << "说明：指定服务端时会检查名称解析和 TCP 445 连接；"
+              << "端口可达不代表 SMB 身份验证和共享权限一定成功。\\n";
+    Pause();
+}
+
+
 std::wstring ToWide(const std::string& value) {
     if (value.empty()) return {};
     const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
@@ -430,11 +456,15 @@ int RunWizard() {
         } else if (choice == "3") {
             ShowCreatePrinterShare(console);
         } else if (choice == "4") {
+            ShowServerDiagnostic(console);
+        } else if (choice == "5") {
+            ShowClientDiagnostic(console);
+        } else if (choice == "6") {
             ShowHelp(console);
         } else if (choice == "0") {
             return 0;
         } else {
-            Line(console, Color::Yellow, "\n输入无效，请输入 1、2、3、4 或 0。\n");
+            Line(console, Color::Yellow, "\n输入无效，请输入 1 至 6 或 0。\n");
             Sleep(900);
         }
     }
