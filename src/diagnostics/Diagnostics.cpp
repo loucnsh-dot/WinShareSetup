@@ -2,9 +2,11 @@
 #include "SecurityDiagnostics.h"
 #include "SystemSecurityDiagnostics.h"
 
-#include <windows.h>
-#include <iphlpapi.h>
 #include <winsock2.h>
+#include <windows.h>
+#include <initguid.h>
+#include <netfw.h>
+#include <iphlpapi.h>
 #include <lm.h>
 #include <winsvc.h>
 #include <winspool.h>
@@ -306,14 +308,124 @@ bool HasTcp445Listener(bool& queryOk) {
     return false;
 }
 
+bool PortSpecContains445(const std::wstring& spec) {
+    std::wstring value = spec;
+    std::transform(value.begin(), value.end(), value.begin(), towupper);
+    if (value == L"ANY" || value == L"*") return true;
+    size_t start = 0;
+    while (start < value.size()) {
+        size_t end = value.find(L',', start);
+        std::wstring token = value.substr(start, end == std::wstring::npos ? end : end - start);
+        while (!token.empty() && iswspace(token.front())) token.erase(token.begin());
+        while (!token.empty() && iswspace(token.back())) token.pop_back();
+        const size_t dash = token.find(L'-');
+        try {
+            if (dash == std::wstring::npos) {
+                if (std::stoul(token) == 445) return true;
+            } else {
+                const unsigned long low = std::stoul(token.substr(0, dash));
+                const unsigned long high = std::stoul(token.substr(dash + 1));
+                if (low <= 445 && high >= 445) return true;
+            }
+        } catch (...) {}
+        if (end == std::wstring::npos) break;
+        start = end + 1;
+    }
+    return false;
+}
+
 std::string GetSmbConnectivity() {
-    bool queryOk = false;
-    const bool listening = HasTcp445Listener(queryOk);
+    bool portQueryOk = false;
+    const bool listening = HasTcp445Listener(portQueryOk);
+    HRESULT initHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool uninit = SUCCEEDED(initHr);
+    bool rulesQueryOk = false;
+    unsigned allowCount = 0, blockCount = 0, disabledCount = 0, otherProfileCount = 0;
+    std::vector<std::string> rules;
+    HRESULT hr = (FAILED(initHr) && initHr != RPC_E_CHANGED_MODE) ? initHr : S_OK;
+    INetFwPolicy2* policy = nullptr;
+    if (SUCCEEDED(hr))
+        hr = CoCreateInstance(CLSID_NetFwPolicy2, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_INetFwPolicy2, reinterpret_cast<void**>(&policy));
+    if (SUCCEEDED(hr) && policy) {
+        INetFwRules* collection = nullptr;
+        hr = policy->get_Rules(&collection);
+        if (SUCCEEDED(hr) && collection) {
+            IEnumVARIANT* enumerator = nullptr;
+            IUnknown* unknown = nullptr;
+            hr = collection->_NewEnum(&unknown);
+            if (SUCCEEDED(hr) && unknown) {
+                hr = unknown->QueryInterface(IID_IEnumVARIANT, reinterpret_cast<void**>(&enumerator));
+                unknown->Release();
+            }
+            if (SUCCEEDED(hr) && enumerator) {
+                rulesQueryOk = true;
+                VARIANT item;
+                VariantInit(&item);
+                ULONG fetched = 0;
+                while (enumerator->Next(1, &item, &fetched) == S_OK) {
+                    IDispatch* dispatch = V_DISPATCH(&item);
+                    INetFwRule* rule = nullptr;
+                    if (dispatch && SUCCEEDED(dispatch->QueryInterface(IID_INetFwRule,
+                            reinterpret_cast<void**>(&rule))) && rule) {
+                        long protocol = 0, direction = 0, action = 0, profiles = 0;
+                        VARIANT_BOOL enabled = VARIANT_FALSE;
+                        BSTR ports = nullptr, name = nullptr;
+                        const bool ok = SUCCEEDED(rule->get_Protocol(&protocol)) &&
+                            SUCCEEDED(rule->get_Direction(reinterpret_cast<NET_FW_RULE_DIRECTION*>(&direction))) &&
+                            SUCCEEDED(rule->get_Action(reinterpret_cast<NET_FW_ACTION*>(&action))) &&
+                            SUCCEEDED(rule->get_Enabled(&enabled)) &&
+                            SUCCEEDED(rule->get_Profiles(&profiles)) &&
+                            SUCCEEDED(rule->get_LocalPorts(&ports));
+                        if (ok && protocol == NET_FW_IP_PROTOCOL_TCP &&
+                            direction == NET_FW_RULE_DIR_IN &&
+                            PortSpecContains445(ports ? ports : L"")) {
+                            if (enabled == VARIANT_FALSE) ++disabledCount;
+                            else if (action == NET_FW_ACTION_ALLOW) ++allowCount;
+                            else if (action == NET_FW_ACTION_BLOCK) ++blockCount;
+                            else ++otherProfileCount;
+                            if (rules.size() < 100) {
+                                rule->get_Name(&name);
+                                const std::wstring ruleName = name ? name : L"(unnamed)";
+                                const std::wstring portText = ports ? ports : L"";
+                                std::ostringstream entry;
+                                entry << "{\"name\":" << Quote(Utf8(ruleName))
+                                      << ",\"ports\":" << Quote(Utf8(portText))
+                                      << ",\"enabled\":" << (enabled == VARIANT_TRUE ? "true" : "false")
+                                      << ",\"action\":" << Quote(action == NET_FW_ACTION_ALLOW ? "Allow" :
+                                            action == NET_FW_ACTION_BLOCK ? "Block" : "Other")
+                                      << ",\"profiles\":" << profiles << '}';
+                                rules.push_back(entry.str());
+                            }
+                        }
+                        if (ports) SysFreeString(ports);
+                        if (name) SysFreeString(name);
+                        rule->Release();
+                    }
+                    VariantClear(&item);
+                }
+                enumerator->Release();
+            }
+            if (collection) collection->Release();
+        }
+        policy->Release();
+    }
+    if (uninit) CoUninitialize();
+
     std::ostringstream out;
-    out << "{\"port445QueryOk\":" << (queryOk ? "true" : "false")
+    out << "{\"port445QueryOk\":" << (portQueryOk ? "true" : "false")
         << ",\"port445Listening\":" << (listening ? "true" : "false")
-        << ",\"firewallRuleQueryOk\":false,\"enabledAllowTcp445InboundRules\":null"
-        << ",\"note\":\"Firewall rule enumeration is not yet implemented\"}";
+        << ",\"firewallRuleQueryOk\":" << (rulesQueryOk ? "true" : "false")
+        << ",\"enabledAllowTcp445InboundRules\":" << allowCount
+        << ",\"enabledBlockTcp445InboundRules\":" << blockCount
+        << ",\"disabledTcp445InboundRules\":" << disabledCount
+        << ",\"matchedRuleCount\":" << (allowCount + blockCount + disabledCount + otherProfileCount)
+        << ",\"rules\":[";
+    for (size_t i = 0; i < rules.size(); ++i) {
+        if (i) out << ',';
+        out << rules[i];
+    }
+    out << "],\"note\":\"规则按 TCP、入站方向和本地端口 445 匹配；仍需结合地址、程序、服务、接口和规则优先级判断实际可达性。\"}";
     return out.str();
 }
 
