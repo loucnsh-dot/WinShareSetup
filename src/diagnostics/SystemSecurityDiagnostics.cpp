@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <netfw.h>
 
 #include <sstream>
 #include <cstring>
@@ -153,34 +154,104 @@ std::string BuildPolicyChecks() {
 }
 
 
+
+struct FirewallState {
+    bool ok = false;
+    bool activeKnown = false;
+    LONG activeProfiles = 0;
+    bool enabled[3] = {false, false, false};
+    bool enabledKnown[3] = {false, false, false};
+};
+
+FirewallState ReadFirewallState() {
+    FirewallState state;
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool uninit = SUCCEEDED(init);
+    if (FAILED(init) && init != RPC_E_CHANGED_MODE) return state;
+
+    INetFwPolicy2* policy = nullptr;
+    HRESULT hr = CoCreateInstance(__uuidof(NetFwPolicy2), nullptr, CLSCTX_INPROC_SERVER,
+                                  __uuidof(INetFwPolicy2), reinterpret_cast<void**>(&policy));
+    if (SUCCEEDED(hr) && policy) {
+        LONG active = 0;
+        if (SUCCEEDED(policy->get_CurrentProfileTypes(&active))) {
+            state.activeKnown = true;
+            state.activeProfiles = active;
+        }
+        const NET_FW_PROFILE_TYPE2 profiles[] = {
+            NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC
+        };
+        for (int i = 0; i < 3; ++i) {
+            VARIANT_BOOL enabled = VARIANT_FALSE;
+            if (SUCCEEDED(policy->get_FirewallEnabled(profiles[i], &enabled))) {
+                state.enabledKnown[i] = true;
+                state.enabled[i] = enabled == VARIANT_TRUE;
+            }
+        }
+        state.ok = state.activeKnown && state.enabledKnown[0] &&
+                   state.enabledKnown[1] && state.enabledKnown[2];
+        policy->Release();
+    }
+    if (uninit) CoUninitialize();
+    return state;
+}
+
 std::string BuildSecurityFindingsTextImpl() {
     std::ostringstream out;
     const auto emit = [&](const char* level, const char* title, const char* detail) {
         out << level << "|" << title << "|" << detail << "\n";
     };
+    // SMB1 registry value is retained as evidence only; it is not authoritative.
     const RegValue smb1 = ReadValue(HKEY_LOCAL_MACHINE,
         L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"SMB1");
+    const RegValue smb1Policy = ReadValue(HKEY_LOCAL_MACHINE,
+        L"SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanServer", L"SMB1");
     if (smb1.readable && smb1.value == "1")
-        emit("高危", "SMB1 协议开关为启用", "旧版协议风险较高；需确认旧设备兼容性后关闭。");
+        emit("待确认", "SMB1 注册表值与实际状态可能不一致",
+             "注册表 SMB1=1 不能单独证明 SMB1 已启用；需要以 SMB Server 有效配置和 Windows 可选功能状态交叉验证。");
     else if (smb1.readable && smb1.value == "0")
-        emit("正常", "SMB1 注册表开关为关闭", "仍需检查 Windows 可选功能是否安装。");
+        emit("待确认", "SMB1 注册表值为关闭",
+             "注册表值不是最终判定依据，仍需核对 SMB Server 有效配置和 Windows 可选功能状态。");
     else
-        emit("待确认", "SMB1 状态无法由注册表确定", "缺少该值不代表组件未安装或未启用。");
+        emit("待确认", "SMB1 注册表未显式配置",
+             "缺少注册表值不代表 SMB1 已关闭；需要检查系统功能和服务有效配置。");
 
-    const RegValue fw[] = {
-        ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\DomainProfile",L"EnableFirewall"),
-        ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile",L"EnableFirewall"),
-        ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile",L"EnableFirewall")
-    };
-    const char* names[] = {"域网络防火墙","专用网络防火墙","公用网络防火墙"};
-    for (int i=0;i<3;++i) {
-        if (fw[i].readable && fw[i].value=="0")
-            emit("高危",names[i],"防火墙配置为关闭。共享主机不应通过关闭防火墙解决连接问题，应配置受限的共享入站规则。");
-        else if (fw[i].readable && fw[i].value=="1")
-            emit("已配置",names[i],"注册表配置为开启；还需核对有效策略和实际规则。");
-        else
-            emit("待确认",names[i],"注册表没有明确值；需要读取防火墙 API 的有效状态。");
+    if (smb1Policy.readable)
+        emit("信息", "检测到 SMB1 组策略配置", "发现相关策略注册表值；需结合策略结果集确认其是否生效。");
+    else
+        emit("信息", "未发现 SMB1 专项组策略值", "这只表示该策略注册表值不存在，不代表没有其他组策略或安全软件策略。");
+
+    const FirewallState firewall = ReadFirewallState();
+    const char* names[] = {"域网络防火墙", "专用网络防火墙", "公用网络防火墙"};
+    const LONG profileBits[] = {NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC};
+    if (!firewall.ok) {
+        emit("待确认", "防火墙有效状态读取不完整",
+             "Windows 防火墙 API 未能完整返回配置文件状态；不能用注册表值替代最终状态。");
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            const bool active = (firewall.activeProfiles & profileBits[i]) != 0;
+            if (!firewall.enabled[i] && active)
+                emit("高危", names[i], "当前活动网络配置文件的防火墙已关闭；应启用防火墙并配置受限的共享入站规则。");
+            else if (!firewall.enabled[i])
+                emit("建议", names[i], "该配置文件防火墙已关闭；当前网络未使用此配置文件，但切换网络后可能暴露主机。");
+            else if (active)
+                emit("正常", names[i], "当前活动网络配置文件的防火墙已开启。");
+            else
+                emit("已配置", names[i], "该配置文件防火墙已开启。");
+        }
     }
+
+    const RegValue policyPaths[] = {
+        ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile", L"EnableFirewall"),
+        ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile", L"EnableFirewall"),
+        ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile", L"EnableFirewall")
+    };
+    bool anyFirewallPolicy = false;
+    for (const auto& p : policyPaths) anyFirewallPolicy = anyFirewallPolicy || p.readable;
+    emit(anyFirewallPolicy ? "信息" : "待确认", "Windows 防火墙组策略",
+         anyFirewallPolicy ? "发现防火墙策略注册表配置；有效状态已由防火墙 API 读取，策略来源仍需进一步关联。" :
+                             "未发现这三项防火墙策略注册表值；不能据此断言没有域组策略或本地组策略。");
+
     const RegValue signing=ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters",L"RequireSecuritySignature");
     if(signing.readable && signing.value=="1")
         emit("正常","SMB 服务器强制签名","安全性较好，旧客户端可能存在兼容性问题。");
