@@ -341,7 +341,8 @@ std::string BuildDiagnosticReport() {
         << "  \"services\": " << GetServices() << ",\n"
         << "  \"printers\": " << GetPrinters() << ",\n"
         << "  \"shareSecurity\": " << BuildShareSecurityReport() << ",\n"
-        << "  \"printerSecurity\": " << BuildPrinterSecurityReport() << "\n"
+        << "  \\"printerSecurity\\": " << BuildPrinterSecurityReport() << ",\\n"
+        << "  \\"systemSecurity\\": " << BuildSystemSecurityDiagnostics() << "\\n"
         << "}\n";
     return out.str();
 }
