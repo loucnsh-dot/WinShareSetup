@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <lm.h>
 #include <aclapi.h>
+#include <sddl.h>
 #include <winspool.h>
 
 #include <iomanip>
