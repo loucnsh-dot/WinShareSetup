@@ -5,6 +5,7 @@
 
 #include <sstream>
 #include <cstring>
+#include <cctype>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -360,21 +361,53 @@ std::string BuildSecurityFindingsTextImpl() {
          anyFirewallPolicy ? "发现防火墙策略注册表配置；有效状态已由防火墙 API 读取，策略来源仍需进一步关联。" :
                              "未发现这三项防火墙策略注册表值；不能据此断言没有域组策略或本地组策略。");
 
-    const RegValue signing=ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters",L"RequireSecuritySignature");
-    if(signing.readable && signing.value=="1")
-        emit("正常","SMB 服务器强制签名","安全性较好，旧客户端可能存在兼容性问题。");
-    else if(signing.readable && signing.value=="0")
-        emit("建议","SMB 服务器未强制签名","普通可信局域网可能可用；高安全环境建议评估强制签名。");
-    else
-        emit("待确认","SMB 签名未显式配置","需读取 SMB 服务有效配置，不能将缺省值直接判为不安全。");
+    const CommandResult smbEffective = RunPowerShell(
+        L"$s=Get-SmbServerConfiguration; $c=Get-SmbClientConfiguration; "
+        L"\"SERVER_SIGNING=$($s.RequireSecuritySignature)\"; "
+        L"\"CLIENT_SIGNING=$($c.RequireSecuritySignature)\"; "
+        L"\"CLIENT_GUEST=$($c.EnableInsecureGuestLogons)\"");
+    std::string serverSigning, clientSigning, clientGuest;
+    std::istringstream effectiveLines(smbEffective.output);
+    std::string line;
+    while (std::getline(effectiveLines, line)) {
+        line = Trim(line);
+        const auto pos = line.find('=');
+        if (pos == std::string::npos) continue;
+        const std::string key = line.substr(0, pos);
+        const std::string value = Lower(Trim(line.substr(pos + 1)));
+        if (key == "SERVER_SIGNING") serverSigning = value;
+        else if (key == "CLIENT_SIGNING") clientSigning = value;
+        else if (key == "CLIENT_GUEST") clientGuest = value;
+    }
 
-    const RegValue guest=ReadValue(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters",L"AllowInsecureGuestAuth");
-    if(guest.readable && guest.value=="1")
-        emit("高危","客户端允许不安全 Guest 登录","会降低 SMB 客户端身份验证安全性；通常应关闭。");
-    else if(guest.readable && guest.value=="0")
-        emit("正常","客户端不允许不安全 Guest 登录","符合推荐安全方向。");
-    else
-        emit("待确认","Guest 登录策略未显式配置","需要结合有效策略确认默认行为。");
+    if (smbEffective.ok && (serverSigning == "true" || serverSigning == "false")) {
+        if (serverSigning == "true")
+            emit("正常", "SMB 服务器强制签名", "SMB Server 有效配置显示已强制签名；旧客户端可能存在兼容性问题。");
+        else
+            emit("建议", "SMB 服务器未强制签名", "SMB Server 有效配置显示未强制签名；高安全环境建议评估强制签名。");
+    } else emit("待确认", "SMB 服务器签名状态读取失败", "无法读取 SMB Server 有效配置；注册表值不能替代最终状态。");
+
+    if (smbEffective.ok && (clientSigning == "true" || clientSigning == "false")) {
+        if (clientSigning == "true")
+            emit("正常", "SMB 客户端强制签名", "SMB Client 有效配置显示已强制签名。");
+        else
+            emit("建议", "SMB 客户端未强制签名", "SMB Client 有效配置显示未强制签名；请结合客户端使用环境评估。");
+    } else emit("待确认", "SMB 客户端签名状态读取失败", "无法读取 SMB Client 有效配置。");
+
+    if (smbEffective.ok && (clientGuest == "true" || clientGuest == "false")) {
+        if (clientGuest == "true")
+            emit("高危", "客户端允许不安全 Guest 登录", "SMB Client 有效配置 EnableInsecureGuestLogons=True；会降低身份验证安全性，通常应关闭。");
+        else
+            emit("正常", "客户端不允许不安全 Guest 登录", "SMB Client 有效配置显示已禁止不安全 Guest 登录。");
+    } else emit("待确认", "Guest 登录有效状态读取失败", "无法读取 EnableInsecureGuestLogons；不能仅凭注册表缺省值判断。");
+
+    const RegValue serverPolicy = ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanServer", L"RequireSecuritySignature");
+    const RegValue clientPolicy = ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation", L"RequireSecuritySignature");
+    const RegValue guestPolicy = ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation", L"AllowInsecureGuestAuth");
+    const bool hasSmbPolicy = serverPolicy.readable || clientPolicy.readable || guestPolicy.readable;
+    emit(hasSmbPolicy ? "信息" : "待确认", "SMB 安全策略注册表线索",
+        hasSmbPolicy ? "发现部分 SMB 策略注册表值；来源和最终生效关系仍需通过策略结果集确认。" :
+                       "未发现所检查的 SMB 策略注册表值；这不代表没有其他组策略。");
     return out.str();
 }
 
