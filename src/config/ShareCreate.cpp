@@ -231,6 +231,8 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
         "  \"shareName\":" + Json(shareName) + ",\n"
         "  \"ntfsSecurityDescriptorSddl\":" + Json(oldSddl) + ",\n"
         "  \"expectedNtfsSecurityDescriptorSddl\":" + Json(actualSecuritySddl) + ",\n"
+        "  \"ntfsDaclVerified\":true,\n"
+        "  \"expectedSecurityDescriptorCaptured\":true,\n"
         "  \"notes\":\"Expected post-create descriptor is captured from the filesystem after ACL application.\"\n"
         "}\n";
     if(!WriteNew(backupPath,backup,error)) {
@@ -252,6 +254,6 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
         return Fail("创建 SMB 共享失败，已"+std::string(rollback==ERROR_SUCCESS?"恢复原目录 ACL":"尝试恢复原目录 ACL（回滚失败："+Error(rollback)+"）")+"："+Error(ns));
     }
     LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
-    return "{\n  \"ok\":true,\n  \"mode\":\"create-share\",\n  \"readOnly\":false,\n  \"verified\":false,\n  \"shareName\":"+Json(shareName)+",\n  \"account\":"+Json(account)+",\n  \"access\":"+Json(access)+",\n  \"backupPath\":"+Json(Utf8(backupPath))+",\n  \"note\":\"共享和 ACL 已提交；请运行诊断/预览命令回读验证。\"\n}\n";
+    return "{\n  \"ok\":true,\n  \"mode\":\"create-share\",\n  \"readOnly\":false,\n  \"aclVerified\":true,\\n  \\"expectedSecurityDescriptorCaptured\\":true,\n  \"shareName\":"+Json(shareName)+",\n  \"account\":"+Json(account)+",\n  \"access\":"+Json(access)+",\n  \"backupPath\":"+Json(Utf8(backupPath))+",\n  \"note\":\"NTFS DACL 已回读验证，创建后的完整 NTFS 安全描述符已记录；SMB 共享 ACL 尚未单独回读验证。\"\n}\n";
 }
 }
