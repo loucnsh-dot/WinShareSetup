@@ -414,7 +414,9 @@ int RunWizard() {
         std::cout << "     汇总系统服务、网络、文件夹共享和打印机状态\n\n";
         Line(console, Color::Cyan, "  2. 创建文件夹共享\n");
         std::cout << "     交互式设置目录、账户和访问权限\n\n";
-        Line(console, Color::Cyan, "  3. 查看高级命令帮助\n");
+        Line(console, Color::Cyan, "  3. 创建打印机共享\n");
+        std::cout << "     为本机打印机配置共享和访问权限\n\n";
+        Line(console, Color::Cyan, "  4. 查看高级命令帮助\n");
         std::cout << "     原有命令行功能仍可使用\n\n";
         Line(console, Color::Gray, "  0. 退出\n\n");
         std::cout << "请输入编号并按回车：";
