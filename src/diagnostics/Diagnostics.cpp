@@ -500,4 +500,103 @@ std::string BuildDiagnosticReport() {
     return out.str();
 }
 
+
+std::string BuildServerDiagnosticReport() {
+    std::ostringstream out;
+    out << "{\\n"
+        << "  \"schemaVersion\": 1,\\n"
+        << "  \"role\": \"server\",\\n"
+        << "  \"generatedAtUtc\": " << Quote(NowUtc()) << ",\\n"
+        << "  \"readOnly\": true,\\n"
+        << "  \"windows\": " << GetWindowsInfo() << ",\\n"
+        << "  \"networks\": " << GetNetworkInfo() << ",\\n"
+        << "  \"services\": " << GetServices() << ",\\n"
+        << "  \"tcp445\": " << GetSmbConnectivity() << ",\\n"
+        << "  \"shares\": " << GetShares() << ",\\n"
+        << "  \"shareSecurity\": " << BuildShareSecurityReport() << ",\\n"
+        << "  \"printers\": " << GetPrinters() << ",\\n"
+        << "  \"printerSecurity\": " << BuildPrinterSecurityReport() << ",\\n"
+        << "  \"systemSecurity\": " << BuildSystemSecurityDiagnostics() << "\\n"
+        << "}\\n";
+    return out.str();
+}
+
+std::string BuildClientDiagnosticReport(const std::string& server) {
+    std::ostringstream probe;
+    probe << "{\\\"requestedServer\\\":" << Quote(server)
+          << ",\\\"targetSpecified\\\":" << (!server.empty() ? "true" : "false");
+    if (!server.empty()) {
+        WSADATA data{};
+        const int startup = WSAStartup(MAKEWORD(2, 2), &data);
+        if (startup != 0) {
+            probe << ",\\\"dnsQueryOk\\\":false,\\\"tcp445Reachable\\\":false,\\\"error\\\":"
+                  << Quote("Winsock initialization failed: " + std::to_string(startup));
+        } else {
+            ADDRINFOW hints{};
+            hints.ai_family = AF_UNSPEC;
+            hints.ai_socktype = SOCK_STREAM;
+            hints.ai_protocol = IPPROTO_TCP;
+            ADDRINFOW* addresses = nullptr;
+            const std::wstring wideServer(server.begin(), server.end());
+            const int resolve = GetAddrInfoW(wideServer.c_str(), L"445", &hints, &addresses);
+            bool connected = false;
+            bool resolved = resolve == 0;
+            std::string lastError = resolved ? "" : "Name resolution failed: " + std::to_string(resolve);
+            if (resolved) {
+                for (ADDRINFOW* item = addresses; item && !connected; item = item->ai_next) {
+                    SOCKET sock = socket(item->ai_family, item->ai_socktype, item->ai_protocol);
+                    if (sock == INVALID_SOCKET) { lastError = "Socket creation failed"; continue; }
+                    u_long nonBlocking = 1;
+                    ioctlsocket(sock, FIONBIO, &nonBlocking);
+                    int result = connect(sock, item->ai_addr, static_cast<int>(item->ai_addrlen));
+                    if (result == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK) {
+                        fd_set writeSet;
+                        FD_ZERO(&writeSet);
+                        FD_SET(sock, &writeSet);
+                        timeval timeout{3, 0};
+                        result = select(0, nullptr, &writeSet, nullptr, &timeout);
+                        if (result > 0) {
+                            int socketError = 0;
+                            int length = sizeof(socketError);
+                            getsockopt(sock, SOL_SOCKET, SO_ERROR,
+                                reinterpret_cast<char*>(&socketError), &length);
+                            connected = socketError == 0;
+                            if (!connected) lastError = "TCP connection failed: " + std::to_string(socketError);
+                        } else {
+                            lastError = result == 0 ? "TCP connection timed out" : "TCP connection test failed";
+                        }
+                    } else {
+                        connected = result == 0;
+                        if (!connected) lastError = "TCP connection failed: " + std::to_string(WSAGetLastError());
+                    }
+                    closesocket(sock);
+                }
+                FreeAddrInfoW(addresses);
+            }
+            probe << ",\\\"dnsQueryOk\\\":" << (resolved ? "true" : "false")
+                  << ",\\\"tcp445Reachable\\\":" << (connected ? "true" : "false");
+            if (!lastError.empty()) probe << ",\\\"error\\\":" << Quote(lastError);
+            WSACleanup();
+        }
+    } else {
+        probe << ",\\\"dnsQueryOk\\\":null,\\\"tcp445Reachable\\\":null"
+              << ",\\\"note\\\":\\\"未指定服务器地址，只检查本机 SMB 客户端环境；不会推断远程连通性。\\\"";
+    }
+    probe << "}";
+
+    std::ostringstream out;
+    out << "{\\n"
+        << "  \"schemaVersion\": 1,\\n"
+        << "  \"role\": \"client\",\\n"
+        << "  \"generatedAtUtc\": " << Quote(NowUtc()) << ",\\n"
+        << "  \"readOnly\": true,\\n"
+        << "  \"windows\": " << GetWindowsInfo() << ",\\n"
+        << "  \"networks\": " << GetNetworkInfo() << ",\\n"
+        << "  \"services\": " << GetServices() << ",\\n"
+        << "  \"serverProbe\": " << probe.str() << ",\\n"
+        << "  \"systemSecurity\": " << BuildSystemSecurityDiagnostics() << "\\n"
+        << "}\\n";
+    return out.str();
+}
+
 } // namespace winsharesetup
