@@ -322,7 +322,7 @@ void ShowCreateFolderShare(const Console& console) {
     }
     Pause();
 }
-\n
+
 void ShowCreatePrinterShare(const Console& console) {
     std::string printer, shareName, account, backup;
     std::cout << "\n========== 创建打印机共享 ==========\n"
