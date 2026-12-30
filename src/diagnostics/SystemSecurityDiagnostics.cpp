@@ -170,8 +170,8 @@ FirewallState ReadFirewallState() {
     if (FAILED(init) && init != RPC_E_CHANGED_MODE) return state;
 
     INetFwPolicy2* policy = nullptr;
-    HRESULT hr = CoCreateInstance(__uuidof(NetFwPolicy2), nullptr, CLSCTX_INPROC_SERVER,
-                                  __uuidof(INetFwPolicy2), reinterpret_cast<void**>(&policy));
+    HRESULT hr = CoCreateInstance(CLSID_NetFwPolicy2, nullptr, CLSCTX_INPROC_SERVER,
+                                  IID_INetFwPolicy2, reinterpret_cast<void**>(&policy));
     if (SUCCEEDED(hr) && policy) {
         LONG active = 0;
         if (SUCCEEDED(policy->get_CurrentProfileTypes(&active))) {
