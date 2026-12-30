@@ -193,7 +193,7 @@ std::string DescribeAcl(PSECURITY_DESCRIPTOR descriptor, const char* kind) {
 
 std::string SharePermissions(const wchar_t* shareName, std::wstring& path) {
     LPBYTE buffer = nullptr;
-    NET_API_STATUS status = NetShareGetInfo(nullptr, shareName, 502, &buffer);
+    NET_API_STATUS status = NetShareGetInfo(nullptr, const_cast<LPWSTR>(shareName), 502, &buffer);
     if (status != NERR_Success || !buffer) {
         return "{\"ok\":false,\"error\":" + Quote(ErrorText(status)) + "}";
     }
