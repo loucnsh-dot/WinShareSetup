@@ -63,6 +63,15 @@ void Pause() {
     _getch();
 }
 
+std::string JsonValue(const std::string& json, const std::string& key) {
+    const std::string needle = "\"" + key + "\":";
+    const size_t pos = json.find(needle);
+    if (pos == std::string::npos) return {};
+    size_t begin = pos + needle.size();
+    size_t end = json.find_first_of(",}]", begin);
+    return json.substr(begin, end == std::string::npos ? end : end - begin);
+}
+
 size_t Count(const std::string& text, const std::string& token) {
     size_t result = 0;
     size_t pos = 0;
