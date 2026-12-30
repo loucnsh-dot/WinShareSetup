@@ -39,6 +39,7 @@ add_executable(WinShareSetup
     src/config/ShareAclApply.cpp
     src/config/ShareCreate.cpp
     src/config/ShareRestore.cpp
+    src/config/PrinterShare.cpp
 )
 
 target_include_directories(WinShareSetup PRIVATE
