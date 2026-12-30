@@ -323,9 +323,9 @@ std::string ApplyShareAcl(const std::string& shareName, const std::string& accou
     if (!verified)
         return Failure("ACL 已写入，但重新读取验证未通过；未自动覆盖可能发生的外部更改，请使用备份人工检查。", Utf8(backupPath));
 
-    return "{\\n  \\"ok\\": true, \\"mode\\": \\"acl-apply\\", \\"readOnly\\": false, \\"verified\\": true, \\"shareName\\": " +
-        Json(shareName) + ", \\"account\\": " + Json(account) + ", \\"access\\": " +
-        Json(access) + ", \\"backupPath\\": " + Json(Utf8(backupPath)) + "\\n}\\n";
+    return "{\n  \"ok\": true, \"mode\": \"acl-apply\", \"readOnly\": false, \"verified\": true, \"shareName\": " +
+        Json(shareName) + ", \"account\": " + Json(account) + ", \"access\": " +
+        Json(access) + ", \"backupPath\": " + Json(Utf8(backupPath)) + "\n}\n";
 }
 
 } // namespace winsharesetup
