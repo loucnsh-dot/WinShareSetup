@@ -234,7 +234,7 @@ std::string GetShares() {
 }
 
 std::string GetServices() {
-    const wchar_t* wanted[] = {L"LanmanServer", L"LanmanWorkstation", L"Spooler", L"RpcSs"};
+    const wchar_t* wanted[] = {L"LanmanServer", L"LanmanWorkstation", L"Spooler", L"RpcSs", L"BFE", L"MpsSvc", L"WinDefend", L"FDResPub", L"SSDPSRV", L"upnphost", L"lmhosts", L"Dnscache"};
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm) {
         return "{\"ok\":false,\"error\":" + Quote(Win32Error(GetLastError())) +
