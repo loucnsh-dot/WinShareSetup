@@ -364,9 +364,9 @@ std::string BuildSecurityFindingsTextImpl() {
 
     const CommandResult smbEffective = RunPowerShell(
         L"$s=Get-SmbServerConfiguration; $c=Get-SmbClientConfiguration; "
-        L"\"SERVER_SIGNING=$($s.RequireSecuritySignature)\"; "
-        L"\"CLIENT_SIGNING=$($c.RequireSecuritySignature)\"; "
-        L"\"CLIENT_GUEST=$($c.EnableInsecureGuestLogons)\"");
+        L"Write-Output ('SERVER_SIGNING=' + $s.RequireSecuritySignature); "
+        L"Write-Output ('CLIENT_SIGNING=' + $c.RequireSecuritySignature); "
+        L"Write-Output ('CLIENT_GUEST=' + $c.EnableInsecureGuestLogons)");
     std::string serverSigning, clientSigning, clientGuest;
     std::istringstream effectiveLines(smbEffective.output);
     std::string line;
