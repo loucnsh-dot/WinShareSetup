@@ -191,8 +191,6 @@ void ShowCheck(const Console& console) {
 
     Line(console, Color::Cyan, "==================================================\n");
     std::cout << "\n说明：本次检测为只读操作，不会修改系统配置。\n";
-    std::cout << "详细检测数据：\n";
-    std::cout << report;
     Pause();
 }
 
