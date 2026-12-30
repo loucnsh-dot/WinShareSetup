@@ -138,12 +138,15 @@ bool AddGrant(PSECURITY_DESCRIPTOR source, PSID sid, DWORD mask,
     // SetSecurityDescriptorControl only accepts the documented settable bits.
     // Preserve the source DACL protection state; auto-inheritance state is
     // computed by Windows and must not be copied blindly to a new descriptor.
-    const SECURITY_DESCRIPTOR_CONTROL settableDaclControl =
-        sourceControl & SE_DACL_PROTECTED;
-    if (settableDaclControl != 0 &&
-        !SetSecurityDescriptorControl(&absolute, SE_DACL_PROTECTED,
-                                       settableDaclControl)) {
-        error = "保留 DACL 保护标志失败：" + ErrorText(GetLastError());
+    // Preserve the DACL inheritance state represented by SDDL flags P/AR/AI.
+    // Do not copy unrelated bits such as DACL_PRESENT or SELF_RELATIVE.
+    constexpr SECURITY_DESCRIPTOR_CONTROL daclInheritanceControlMask =
+        SE_DACL_PROTECTED | SE_DACL_AUTO_INHERIT_REQ | SE_DACL_AUTO_INHERITED;
+    const SECURITY_DESCRIPTOR_CONTROL daclInheritanceControl =
+        sourceControl & daclInheritanceControlMask;
+    if (!SetSecurityDescriptorControl(&absolute, daclInheritanceControlMask,
+                                      daclInheritanceControl)) {
+        error = "保留 DACL 继承控制标志失败：" + ErrorText(GetLastError());
         LocalFree(newDacl);
         return false;
     }
