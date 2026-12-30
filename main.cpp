@@ -1,11 +1,16 @@
 #include "diagnostics/Diagnostics.h"
 #include "config/SharePlan.h"
 
+#include <windows.h>
+
 #include <fstream>
 #include <iostream>
 #include <string>
 
 int main(int argc, char* argv[]) {
+    // Emit UTF-8 directly so callers do not need to run "chcp 65001".
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
     std::string outputPath;
     std::string plan;
 
