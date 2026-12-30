@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <initguid.h>
 #include <netfw.h>
 
 #include <sstream>
