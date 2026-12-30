@@ -3,6 +3,8 @@
 #include "SystemSecurityDiagnostics.h"
 
 #include <windows.h>
+#include <iphlpapi.h>
+#include <winsock2.h>
 #include <lm.h>
 #include <winsvc.h>
 #include <winspool.h>
@@ -286,6 +288,35 @@ std::string GetServices() {
     return out.str();
 }
 
+
+bool HasTcp445Listener(bool& queryOk) {
+    queryOk = false;
+    DWORD size = 0;
+    DWORD status = GetTcpTable(nullptr, &size, FALSE);
+    if (status != ERROR_INSUFFICIENT_BUFFER && status != NO_ERROR) return false;
+    std::vector<BYTE> buffer(size);
+    auto table = reinterpret_cast<PMIB_TCPTABLE>(buffer.data());
+    status = GetTcpTable(table, &size, FALSE);
+    if (status != NO_ERROR) return false;
+    queryOk = true;
+    for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+        if (ntohs(static_cast<u_short>(table->table[i].dwLocalPort)) == 445 &&
+            table->table[i].dwState == MIB_TCP_STATE_LISTEN) return true;
+    }
+    return false;
+}
+
+std::string GetSmbConnectivity() {
+    bool queryOk = false;
+    const bool listening = HasTcp445Listener(queryOk);
+    std::ostringstream out;
+    out << "{\"port445QueryOk\":" << (queryOk ? "true" : "false")
+        << ",\"port445Listening\":" << (listening ? "true" : "false")
+        << ",\"firewallRuleQueryOk\":false,\"enabledAllowTcp445InboundRules\":null"
+        << ",\"note\":\"Firewall rule enumeration is not yet implemented\"}";
+    return out.str();
+}
+
 std::string GetPrinters() {
     DWORD needed = 0, returned = 0;
     EnumPrintersW(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS, nullptr, 2,
@@ -339,6 +370,7 @@ std::string BuildDiagnosticReport() {
         << "  \"networks\": " << GetNetworkInfo() << ",\n"
         << "  \"shares\": " << GetShares() << ",\n"
         << "  \"services\": " << GetServices() << ",\n"
+        << "  \"smbConnectivity\": " << GetSmbConnectivity() << ",\n"
         << "  \"printers\": " << GetPrinters() << ",\n"
         << "  \"shareSecurity\": " << BuildShareSecurityReport() << ",\n"
         << "  \"printerSecurity\": " << BuildPrinterSecurityReport() << ",\n"
