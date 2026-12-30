@@ -14,7 +14,7 @@ std::string ToUtf8(const std::wstring& value) {
     if (value.empty()) return {};
     const int bytes = WideCharToMultiByte(CP_UTF8, 0, value.data(),
         static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
-    std::string result(static_cast<size_t>(bytes), '\\0');
+    std::string result(static_cast<size_t>(bytes), '\0');
     if (bytes > 0) {
         WideCharToMultiByte(CP_UTF8, 0, value.data(),
             static_cast<int>(value.size()), result.data(), bytes, nullptr, nullptr);
@@ -30,7 +30,6 @@ int wmain(int argc, wchar_t* argv[]) {
     SetConsoleCP(CP_UTF8);
 
     std::filesystem::path outputPath;
-    std::string plan;
 
     for (int i = 1; i < argc; ++i) {
         const std::wstring arg = argv[i];
@@ -42,17 +41,17 @@ int wmain(int argc, wchar_t* argv[]) {
             return 0;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
-            plan = winsharesetup::BuildSharePlan(
+            const std::string plan = winsharesetup::BuildSharePlan(
                 ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]),
                 ToUtf8(argv[i + 3]), ToUtf8(argv[i + 4]));
             std::cout << plan;
-            return plan.find("\\"ok\\": true") != std::string::npos ? 0 : 1;
+            return plan.find("\"ok\": true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--output" && i + 1 < argc) {
             outputPath = std::filesystem::path(argv[++i]);
             continue;
         }
-        std::cerr << "Unknown or incomplete argument: " << ToUtf8(arg) << '\\n';
+        std::cerr << "Unknown or incomplete argument: " << ToUtf8(arg) << '\n';
         return 2;
     }
 
@@ -64,14 +63,14 @@ int wmain(int argc, wchar_t* argv[]) {
 
     std::ofstream file(outputPath, std::ios::binary);
     if (!file) {
-        std::cerr << "Unable to open report file: " << ToUtf8(outputPath.wstring()) << '\\n';
+        std::cerr << "Unable to open report file: " << ToUtf8(outputPath.wstring()) << '\n';
         return 1;
     }
     file.write(report.data(), static_cast<std::streamsize>(report.size()));
     if (!file) {
-        std::cerr << "Failed while writing report file: " << ToUtf8(outputPath.wstring()) << '\\n';
+        std::cerr << "Failed while writing report file: " << ToUtf8(outputPath.wstring()) << '\n';
         return 1;
     }
-    std::cout << "Diagnostic report written to: " << ToUtf8(outputPath.wstring()) << '\\n';
+    std::cout << "Diagnostic report written to: " << ToUtf8(outputPath.wstring()) << '\n';
     return 0;
 }
