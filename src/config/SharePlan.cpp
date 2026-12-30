@@ -52,6 +52,16 @@ std::wstring Widen(const std::string& value) {
     return result;
 }
 
+std::string Utf8(const std::wstring& value) {
+    if (value.empty()) return {};
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, value.data(),
+        static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    std::string result(static_cast<size_t>(bytes), '\\0');
+    if (bytes) WideCharToMultiByte(CP_UTF8, 0, value.data(),
+        static_cast<int>(value.size()), result.data(), bytes, nullptr, nullptr);
+    return result;
+}
+
 std::string Error(DWORD code) {
     wchar_t* buffer = nullptr;
     DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER |
@@ -103,7 +113,7 @@ std::string BuildSharePlan(const std::string& path,
     if (widePath.empty() || wideAccount.empty())
         return Failure("路径或账户名为空，或无法按 UTF-8/系统代码页解析。");
 
-    const DWORD attributes = GetFileAttributesW(widePath.c_str());
+    const std::string pathUtf8 = Utf8(widePath);\n    const std::string accountUtf8 = Utf8(wideAccount);\n    const DWORD attributes = GetFileAttributesW(widePath.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES)
         return Failure("无法访问目标路径：" + Error(GetLastError()));
     if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
@@ -149,8 +159,8 @@ std::string BuildSharePlan(const std::string& path,
         << ", \"path\": " << Json(path) << "},\n"
         << "    {\"type\": \"setSharePermission\", \"principal\": " << Json(account)
         << ", \"permission\": " << Json(shareRight) << "},\n"
-        << "    {\"type\": \"addNtfsPermission\", \"path\": " << Json(path)
-        << ", \"principal\": " << Json(account)
+        << "    {\"type\": \"addNtfsPermission\", \"path\": " << Json(pathUtf8)
+        << ", \"principal\": " << Json(accountUtf8)
         << ", \"permission\": " << Json(ntfsRight)
         << ", \"inheritance\": \"ThisFolderSubfoldersAndFiles\"}\n"
         << "  ],\n"
