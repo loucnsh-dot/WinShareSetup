@@ -408,6 +408,47 @@ std::string BuildSecurityFindingsTextImpl() {
             emit("正常", "客户端不允许不安全 Guest 登录", "SMB Client 有效配置显示已禁止不安全 Guest 登录。");
     } else emit("待确认", "Guest 登录有效状态读取失败", "无法读取 EnableInsecureGuestLogons；不能仅凭注册表缺省值判断。");
 
+    // Effective SMB local-account and anonymous-access security options.
+    const auto readLsa = [](const wchar_t* n) { return ReadValue(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Lsa", n); };
+    const auto readSrv = [](const wchar_t* n) { return ReadValue(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", n); };
+    const auto dword = [](const RegValue& v, DWORD& n) {
+        if (!v.readable || v.type != REG_DWORD) return false;
+        try { n = static_cast<DWORD>(std::stoul(v.value)); return true; } catch (...) { return false; }
+    };
+    DWORD option = 0;
+    const RegValue forceGuest = readLsa(L"forceguest");
+    if (dword(forceGuest, option)) {
+        if (option == 0) emit("正常", "本地账户共享模型：经典模式", "forceguest=0；本地账户以自身身份进行网络身份验证。");
+        else if (option == 1) emit("高危", "本地账户共享模型：仅来宾", "forceguest=1；本地账户可能被映射为 Guest，专用共享账户将无法按预期认证。");
+        else emit("待确认", "本地账户共享模型", "forceguest 不是有效的 0/1 值。");
+    } else emit("待确认", "本地账户共享模型", "无法读取有效 forceguest 值；缺省行为不能直接推断为经典模式。");
+    const RegValue blank = readLsa(L"LimitBlankPasswordUse");
+    if (dword(blank, option)) {
+        if (option == 1) emit("正常", "空密码账户网络登录限制", "LimitBlankPasswordUse=1；已限制空密码本地账户远程登录。");
+        else if (option == 0) emit("高危", "空密码账户网络登录限制已关闭", "LimitBlankPasswordUse=0；空密码本地账户远程登录限制已关闭。");
+        else emit("待确认", "空密码账户网络登录限制", "该设置不是有效的 0/1 值。");
+    } else emit("正常", "空密码账户网络登录限制", "未发现显式覆盖值；Windows 默认启用此限制。");
+    const RegValue everyone = readLsa(L"EveryoneIncludesAnonymous");
+    if (dword(everyone, option)) {
+        if (option == 0) emit("正常", "Everyone 权限不包含匿名用户", "EveryoneIncludesAnonymous=0。");
+        else if (option == 1) emit("高危", "Everyone 权限包含匿名用户", "匿名用户可能继承授予 Everyone 的访问权限。");
+        else emit("待确认", "Everyone 匿名访问设置", "该设置不是有效的 0/1 值。");
+    } else emit("正常", "Everyone 权限不包含匿名用户", "未发现显式覆盖值；Windows 默认不将匿名用户包含在 Everyone 中。");
+    const RegValue restrictNull = readSrv(L"RestrictNullSessAccess");
+    if (dword(restrictNull, option)) {
+        if (option == 1) emit("正常", "空会话访问限制", "RestrictNullSessAccess=1。");
+        else if (option == 0) emit("高危", "空会话访问限制已关闭", "RestrictNullSessAccess=0。");
+        else emit("待确认", "空会话访问限制", "该设置不是有效的 0/1 值。");
+    } else emit("正常", "空会话访问限制", "未发现显式覆盖值；Windows 默认限制空会话访问。");
+    const RegValue nullShares = readSrv(L"NullSessionShares");
+    const RegValue nullPipes = readSrv(L"NullSessionPipes");
+    const auto nullList = [&](const RegValue& v, const char* title) {
+        if (!v.readable) emit("正常", title, "未配置显式允许的匿名访问列表。");
+        else if (v.type == REG_MULTI_SZ && v.value.empty()) emit("正常", title, "列表为空。");
+        else emit("待确认", title, "检测到显式列表或无法解析其内容；需核对是否开放匿名访问。");
+    };
+    nullList(nullShares, "匿名访问共享列表");
+    nullList(nullPipes, "匿名访问管道列表");
     const RegValue serverPolicy = ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanServer", L"RequireSecuritySignature");
     const RegValue clientPolicy = ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation", L"RequireSecuritySignature");
     const RegValue guestPolicy = ReadValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation", L"AllowInsecureGuestAuth");
