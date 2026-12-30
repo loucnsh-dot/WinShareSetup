@@ -93,14 +93,14 @@ bool ReadJsonString(const std::string& json,const std::string& key,std::string& 
     }
     return false;
 }
-bool CurrentDaclSddl(const std::wstring& path,std::string& out,std::string& error) {
+bool CurrentSecuritySddl(const std::wstring& path,std::string& out,std::string& error) {
     PSECURITY_DESCRIPTOR sd=nullptr;
     DWORD e=GetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()),SE_FILE_OBJECT,
-        DACL_SECURITY_INFORMATION,nullptr,nullptr,nullptr,nullptr,&sd);
+        OWNER_SECURITY_INFORMATION|GROUP_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION,nullptr,nullptr,nullptr,nullptr,&sd);
     if(e!=ERROR_SUCCESS){error="读取当前 NTFS DACL 失败："+Error(e);return false;}
     LPWSTR text=nullptr;
     BOOL ok=ConvertSecurityDescriptorToStringSecurityDescriptorW(
-        sd,SDDL_REVISION_1,DACL_SECURITY_INFORMATION,&text,nullptr);
+        sd,SDDL_REVISION_1,OWNER_SECURITY_INFORMATION|GROUP_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION,&text,nullptr);
     LocalFree(sd);
     if(!ok){error="转换当前 NTFS DACL 失败："+Error(GetLastError());return false;}
     out=Utf8(text);LocalFree(text);
@@ -119,9 +119,11 @@ bool IsOnlyExpectedShareAce(PSECURITY_DESCRIPTOR sd,PSID expected) {
     void* raw=nullptr;
     if(!GetAce(dacl,0,&raw)) return false;
     auto header=static_cast<ACE_HEADER*>(raw);
-    if(header->AceType!=ACCESS_ALLOWED_ACE_TYPE) return false;
+    if(header->AceType!=ACCESS_ALLOWED_ACE_TYPE||header->AceFlags!=0||
+       header->AceSize<sizeof(ACCESS_ALLOWED_ACE)) return false;
     auto ace=static_cast<ACCESS_ALLOWED_ACE*>(raw);
-    return EqualSid(&ace->SidStart,expected)!=FALSE;
+    const DWORD mask=ace->Mask;
+    return (mask==0x001200A9u||mask==0x001301BFu)&&EqualSid(&ace->SidStart,expected)!=FALSE;
 }
 std::string Fail(const std::string& message) {
     return "{\"ok\":false,\"mode\":\"restore-share\",\"error\":"+Json(message)+"}\n";
@@ -134,11 +136,11 @@ std::string RestoreCreatedShare(const std::string& shareName,const std::string& 
     std::ifstream f(std::filesystem::path(backupPath),std::ios::binary);
     if(!f) return Fail("无法读取备份文件。");
     std::string json((std::istreambuf_iterator<char>(f)),{});
-    std::string mode,path,name,sddl,expectedDacl;
+    std::string mode,path,name,sddl,expectedSecurity;
     if(!ReadJsonString(json,"mode",mode)||mode!="create-share-backup"||
        !ReadJsonString(json,"path",path)||!ReadJsonString(json,"shareName",name)||
        !ReadJsonString(json,"ntfsSecurityDescriptorSddl",sddl)||
-       !ReadJsonString(json,"expectedNtfsDaclSddl",expectedDacl))
+       !ReadJsonString(json,"expectedNtfsSecurityDescriptorSddl",expectedSecurity))
         return Fail("备份文件格式不正确，或不是 create-share 备份。");
     if(name!=shareName) return Fail("命令中的共享名与备份不一致。");
     auto wpath=Widen(path),wname=Widen(shareName),waccount=Widen(account);
@@ -159,10 +161,10 @@ std::string RestoreCreatedShare(const std::string& shareName,const std::string& 
     if(!aclMatches) return Fail("当前共享 ACL 不是仅包含指定账户的单条 Allow ACE；拒绝删除共享。");
 
     // A restore must never overwrite NTFS ACL edits made after share creation.
-    std::string currentDacl,error;
-    if(!CurrentDaclSddl(wpath,currentDacl,error)) return Fail(error);
-    if(currentDacl!=expectedDacl)
-        return Fail("当前 NTFS DACL 与创建共享后记录的状态不一致；检测到后续权限变更，拒绝恢复。请先人工检查 ACL。");
+    std::string currentSecurity,error;
+    if(!CurrentSecuritySddl(wpath,currentSecurity,error)) return Fail(error);
+    if(currentSecurity!=expectedSecurity)
+        return Fail("当前 NTFS 所有者、组或 DACL 与创建共享后记录的状态不一致；检测到后续安全描述符变更，拒绝恢复。请先人工检查权限。");
 
     PSECURITY_DESCRIPTOR restored=nullptr;
     if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(Widen(sddl).c_str(),SDDL_REVISION_1,&restored,nullptr))
