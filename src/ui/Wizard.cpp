@@ -73,12 +73,17 @@ size_t Count(const std::string& text, const std::string& token) {
 }
 
 size_t CountSharedPrinters(const std::string& report) {
+    const size_t section = report.find("\"printers\":");
+    if (section == std::string::npos) return 0;
+    const size_t end = report.find(",\n  \"shareSecurity\":", section);
+    const std::string printers = report.substr(section,
+        end == std::string::npos ? std::string::npos : end - section);
     const std::string key = "\"shareName\":\"";
     size_t count = 0;
     size_t pos = 0;
-    while ((pos = report.find(key, pos)) != std::string::npos) {
+    while ((pos = printers.find(key, pos)) != std::string::npos) {
         pos += key.size();
-        if (pos < report.size() && report[pos] != '"') ++count;
+        if (pos < printers.size() && printers[pos] != '"') ++count;
     }
     return count;
 }
