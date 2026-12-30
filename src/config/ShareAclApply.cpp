@@ -6,7 +6,7 @@
 #include <aclapi.h>
 #include <sddl.h>
 
-#include <filesystem>
+#include <cstring>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -146,13 +146,23 @@ bool ReadShare(const std::wstring& name, std::wstring& path, PSECURITY_DESCRIPTO
     auto info = reinterpret_cast<SHARE_INFO_502*>(buffer);
     path = info->shi502_path ? info->shi502_path : L"";
     sd = nullptr;
-    if (info->shi502_security_descriptor) {
-        DWORD length = 0;
-        MakeSelfRelativeSD(info->shi502_security_descriptor, nullptr, &length);
-        if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && length) {
-            sd = static_cast<PSECURITY_DESCRIPTOR>(LocalAlloc(LMEM_FIXED, length));
-            if (sd && !MakeSelfRelativeSD(info->shi502_security_descriptor, sd, &length)) {
-                LocalFree(sd); sd = nullptr;
+    if (info->shi502_security_descriptor &&
+        IsValidSecurityDescriptor(info->shi502_security_descriptor)) {
+        SECURITY_DESCRIPTOR_CONTROL control = 0; DWORD revision = 0;
+        if (GetSecurityDescriptorControl(info->shi502_security_descriptor, &control, &revision)) {
+            if (control & SE_SELF_RELATIVE) {
+                const DWORD length = GetSecurityDescriptorLength(info->shi502_security_descriptor);
+                sd = static_cast<PSECURITY_DESCRIPTOR>(LocalAlloc(LMEM_FIXED, length));
+                if (sd) std::memcpy(sd, info->shi502_security_descriptor, length);
+            } else {
+                DWORD length = 0;
+                MakeSelfRelativeSD(info->shi502_security_descriptor, nullptr, &length);
+                if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && length) {
+                    sd = static_cast<PSECURITY_DESCRIPTOR>(LocalAlloc(LMEM_FIXED, length));
+                    if (sd && !MakeSelfRelativeSD(info->shi502_security_descriptor, sd, &length)) {
+                        LocalFree(sd); sd = nullptr;
+                    }
+                }
             }
         }
     }
