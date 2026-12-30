@@ -47,6 +47,7 @@ int wmain(int argc, wchar_t* argv[]) {
         }
         if (arg == L"--help" || arg == L"-h") {
             std::cout << "WinShareSetup - read-only Windows sharing diagnostics\n"
+                         "  WinShareSetup --version | -v | ver\n"
                          "Usage:\n"
                          "  WinShareSetup [--output <report.json>]\n"
                          "  WinShareSetup --plan-share <folder> <share-name> <account> <read|change>\n"
