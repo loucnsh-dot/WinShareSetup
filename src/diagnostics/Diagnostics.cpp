@@ -3,6 +3,7 @@
 #include "SystemSecurityDiagnostics.h"
 
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <initguid.h>
 #include <netfw.h>
