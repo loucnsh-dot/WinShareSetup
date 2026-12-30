@@ -1,5 +1,6 @@
 #include "Diagnostics.h"
 #include "SecurityDiagnostics.h"
+#include "SystemSecurityDiagnostics.h"
 
 #include <windows.h>
 #include <lm.h>
