@@ -1,5 +1,6 @@
 #include "Wizard.h"
 #include "diagnostics/Diagnostics.h"
+#include "diagnostics/SystemSecurityDiagnostics.h"
 
 #include <windows.h>
 #include <conio.h>
@@ -189,8 +190,28 @@ void ShowCheck(const Console& console) {
         StatusLine(console, Color::Green, "[已读取]", "权限检查", "权限信息已收集；是否符合预期仍需结合账户需求判断");
     }
 
-    Line(console, Color::Cyan, "==================================================\n");
-    std::cout << "\n说明：本次检测为只读操作，不会修改系统配置。\n";
+    Line(console, Color::Cyan, "==================== 安全检查 ====================\\n");
+    const std::string findings = BuildSecurityFindingsText();
+    size_t start = 0;
+    while (start < findings.size()) {
+        const size_t end = findings.find('\\n', start);
+        const std::string item = findings.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        const size_t first = item.find('|');
+        const size_t second = first == std::string::npos ? std::string::npos : item.find('|', first + 1);
+        if (first != std::string::npos && second != std::string::npos) {
+            const std::string level = item.substr(0, first);
+            const std::string title = item.substr(first + 1, second - first - 1);
+            const std::string detail = item.substr(second + 1);
+            Color color = level == "高危" ? Color::Red :
+                (level == "待确认" || level == "建议" ? Color::Yellow :
+                 (level == "正常" ? Color::Green : Color::Gray));
+            StatusLine(console, color, "[" + level + "]", title, detail);
+        }
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    Line(console, Color::Cyan, "==================================================\\n");
+    std::cout << "\\n说明：这是当前已实现的共享主机安全基线；待确认不等于异常。本次检查只读，不会修改系统。\\n";
     Pause();
 }
 
@@ -220,7 +241,7 @@ int RunWizard() {
         Line(console, Color::Cyan, "              Windows 共享助手\n");
         Line(console, Color::Cyan, "==================================================\n");
         std::cout << "\n";
-        Line(console, Color::Gray, "自动检测 · 引导配置 · 安全修复\n\n");
+        Line(console, Color::Gray, "自动检测 · 安全基线 · 配置引导\n\n");
         std::cout << "请选择要进行的操作：\n\n";
         Line(console, Color::Green, "  1. 检查当前共享配置\n");
         std::cout << "     汇总系统服务、网络、文件夹共享和打印机状态\n\n";
