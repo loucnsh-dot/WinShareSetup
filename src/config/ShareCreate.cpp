@@ -253,7 +253,32 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
         LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
         return Fail("创建 SMB 共享失败，已"+std::string(rollback==ERROR_SUCCESS?"恢复原目录 ACL":"尝试恢复原目录 ACL（回滚失败："+Error(rollback)+"）")+"："+Error(ns));
     }
+    // Read the SMB share back from Windows and verify its stored DACL.
+    LPBYTE verifyBuffer=nullptr;
+    NET_API_STATUS verifyStatus=NetShareGetInfo(nullptr,name.data(),502,&verifyBuffer);
+    bool shareAclVerified=false;
+    if(verifyStatus==NERR_Success&&verifyBuffer) {
+        auto* verifyInfo=reinterpret_cast<SHARE_INFO_502*>(verifyBuffer);
+        auto actualShareSd=static_cast<PSECURITY_DESCRIPTOR>(verifyInfo->shi502_security_descriptor);
+        shareAclVerified=actualShareSd&&IsValidSecurityDescriptor(actualShareSd)&&
+            EquivalentDacl(newShare,actualShareSd);
+        NetApiBufferFree(verifyBuffer);
+    }
+    if(!shareAclVerified) {
+        // Do not leave a partially verified share behind.
+        NET_API_STATUS deleteStatus=NetShareDel(nullptr,name.data(),0);
+        GetSecurityDescriptorDacl(oldSd,&present,&oldDacl,&def);
+        DWORD rollback=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,oldDacl,nullptr);
+        DeleteFileW(backupPath.c_str());
+        LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
+        std::string detail="共享已创建，但 SMB ACL 回读验证失败";
+        if(verifyStatus!=NERR_Success) detail+="："+Error(verifyStatus);
+        else detail+="：Windows 返回的共享安全描述符与预期不一致";
+        detail+="；"+std::string(deleteStatus==NERR_Success?"已删除未验证的共享":"删除共享失败："+Error(deleteStatus));
+        detail+="；"+std::string(rollback==ERROR_SUCCESS?"已恢复原目录 ACL":"恢复原目录 ACL 失败："+Error(rollback));
+        return Fail(detail);
+    }
     LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
-    return "{\n  \"ok\":true,\n  \"mode\":\"create-share\",\n  \"readOnly\":false,\n  \"aclVerified\":true,\n  \"expectedSecurityDescriptorCaptured\":true,\n  \"shareName\":"+Json(shareName)+",\n  \"account\":"+Json(account)+",\n  \"access\":"+Json(access)+",\n  \"backupPath\":"+Json(Utf8(backupPath))+",\n  \"note\":\"NTFS DACL 已回读验证，创建后的完整 NTFS 安全描述符已记录；SMB 共享 ACL 尚未单独回读验证。\"\n}\n";
+    return "{\n  \"ok\":true,\n  \"mode\":\"create-share\",\n  \"readOnly\":false,\n  \"ntfsAclVerified\":true,\n  \"shareAclVerified\":true,\n  \"expectedSecurityDescriptorCaptured\":true,\n  \"shareName\":"+Json(shareName)+",\n  \"account\":"+Json(account)+",\n  \"access\":"+Json(access)+",\n  \"backupPath\":"+Json(Utf8(backupPath))+",\n  \"note\":\"NTFS DACL 与 SMB 共享 DACL 均已从 Windows 回读并验证。\"\n}\n";
 }
 }
