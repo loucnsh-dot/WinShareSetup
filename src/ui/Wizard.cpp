@@ -325,31 +325,31 @@ void ShowCreateFolderShare(const Console& console) {
 \n
 void ShowCreatePrinterShare(const Console& console) {
     std::string printer, shareName, account, backup;
-    std::cout << "\\n========== 创建打印机共享 ==========\\n"
-              << "仅支持本机安装的 USB/本地打印机，不会修改网络连接打印机。\\n\\n";
+    std::cout << "\n========== 创建打印机共享 ==========\n"
+              << "仅支持本机安装的 USB/本地打印机，不会修改网络连接打印机。\n\n";
     if (!ReadRequired("本机打印机名称：", printer) ||
         !ReadRequired("共享名称：", shareName) ||
-        !ReadRequired("共享账户（例如 COMPUTER\\\\share）：", account)) {
+        !ReadRequired("共享账户（例如 COMPUTER\\share）：", account)) {
         StatusLine(console, Color::Yellow, "[已取消]", "输入", "必要信息不能为空");
         Pause();
         return;
     }
 
     const std::string plan = BuildPrinterSharePlan(printer, shareName, account);
-    if (plan.find("\\\"ok\\\":true") == std::string::npos) {
+    if (plan.find("\"ok\":true") == std::string::npos) {
         StatusLine(console, Color::Red, "[无法创建]", "打印机共享", "预检查未通过");
-        std::cout << plan << "\\n";
+        std::cout << plan << "\n";
         Pause();
         return;
     }
 
-    Line(console, Color::Cyan, "\\n========== 操作预览 ==========\\n");
-    std::cout << "打印机     ：" << printer << "\\n"
-              << "共享名称   ：" << shareName << "\\n"
-              << "共享账户   ：" << account << "\\n"
-              << "权限       ：打印 + 管理文档（不授予管理打印机）\\n"
-              << "安全措施   ：先备份原配置，写入权限后回读验证\\n";
-    std::cout << "\\n备份文件路径（必须是新文件）：";
+    Line(console, Color::Cyan, "\n========== 操作预览 ==========\n");
+    std::cout << "打印机     ：" << printer << "\n"
+              << "共享名称   ：" << shareName << "\n"
+              << "共享账户   ：" << account << "\n"
+              << "权限       ：打印 + 管理文档（不授予管理打印机）\n"
+              << "安全措施   ：先备份原配置，写入权限后回读验证\n";
+    std::cout << "\n备份文件路径（必须是新文件）：";
     if (!std::getline(std::cin, backup) || backup.empty()) {
         StatusLine(console, Color::Yellow, "[已取消]", "备份", "未提供备份路径");
         Pause();
@@ -362,7 +362,7 @@ void ShowCreatePrinterShare(const Console& console) {
         return;
     }
 
-    std::cout << "\\n确认执行以上操作？输入 YES 才会继续：";
+    std::cout << "\n确认执行以上操作？输入 YES 才会继续：";
     std::string confirmation;
     if (!std::getline(std::cin, confirmation) || confirmation != "YES") {
         StatusLine(console, Color::Yellow, "[已取消]", "创建打印机共享", "未进行任何系统修改");
@@ -371,13 +371,13 @@ void ShowCreatePrinterShare(const Console& console) {
     }
 
     const std::string result = CreatePrinterShare(printer, shareName, account, backupWide, true);
-    if (result.find("\\\"ok\\\":true") != std::string::npos) {
+    if (result.find("\"ok\":true") != std::string::npos) {
         StatusLine(console, Color::Green, "[成功]", "打印机共享", "共享已启用，配置备份已保存");
-        std::cout << "共享名称   ：" << shareName << "\\n"
-                  << "备份文件   ：" << backup << "\\n";
+        std::cout << "共享名称   ：" << shareName << "\n"
+                  << "备份文件   ：" << backup << "\n";
     } else {
         StatusLine(console, Color::Red, "[失败]", "打印机共享", "操作未完成，请查看错误信息");
-        std::cout << result << "\\n";
+        std::cout << result << "\n";
     }
     Pause();
 }
