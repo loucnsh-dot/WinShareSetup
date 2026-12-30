@@ -129,11 +129,21 @@ bool AddGrant(PSECURITY_DESCRIPTOR source, PSID sid, DWORD mask,
         !InitializeSecurityDescriptor(&absolute, SECURITY_DESCRIPTOR_REVISION) ||
         !SetSecurityDescriptorOwner(&absolute, owner, ownerDefaulted) ||
         !SetSecurityDescriptorGroup(&absolute, group, groupDefaulted) ||
-        !SetSecurityDescriptorDacl(&absolute, TRUE, newDacl, defaulted) ||
-        !SetSecurityDescriptorControl(&absolute,
-            SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ,
-            sourceControl)) {
+        !SetSecurityDescriptorDacl(&absolute, TRUE, newDacl, defaulted)) {
         error = "组装安全描述符失败：" + ErrorText(GetLastError());
+        LocalFree(newDacl);
+        return false;
+    }
+
+    // SetSecurityDescriptorControl only accepts the documented settable bits.
+    // Preserve the source DACL protection state; auto-inheritance state is
+    // computed by Windows and must not be copied blindly to a new descriptor.
+    const SECURITY_DESCRIPTOR_CONTROL settableDaclControl =
+        sourceControl & SE_DACL_PROTECTED;
+    if (settableDaclControl != 0 &&
+        !SetSecurityDescriptorControl(&absolute, SE_DACL_PROTECTED,
+                                       settableDaclControl)) {
+        error = "保留 DACL 保护标志失败：" + ErrorText(GetLastError());
         LocalFree(newDacl);
         return false;
     }
