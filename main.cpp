@@ -5,6 +5,7 @@
 #include "config/ShareAclApply.h"
 #include "config/ShareCreate.h"
 #include "config/ShareRestore.h"
+#include "config/PrinterShare.h"
 #include "build_info.h"
 
 #include <windows.h>
@@ -54,7 +55,10 @@ int wmain(int argc, wchar_t* argv[]) {
                          "  WinShareSetup --preview-acl <share-name> <account> <read|change>\n"
                          "  WinShareSetup --apply-acl <share-name> <account> <read|change> <backup.json> --confirm\n"
                          "  WinShareSetup --create-share <folder> <share-name> <account> <read|change> <backup.json> --confirm\n"
-                         "  WinShareSetup --restore-share <share-name> <account> <backup.json> --confirm\n";
+                         "  WinShareSetup --restore-share <share-name> <account> <backup.json> --confirm\n"
+                         "  WinShareSetup --plan-printer-share <printer> <share-name> <account>\n"
+                         "  WinShareSetup --create-printer-share <printer> <share-name> <account> <backup.json> --confirm\n"
+                         "  WinShareSetup --restore-printer-share <printer> <backup.json> --confirm\n";
             return 0;
         }
         if (arg == L"--backup-share" && i + 2 < argc) {
@@ -113,6 +117,27 @@ int wmain(int argc, wchar_t* argv[]) {
                 std::filesystem::path(argv[i + 3]).wstring(), confirmed);
             std::cout << result << std::endl;
             return result.find("\"ok\":true") != std::string::npos ? 0 : 1;
+        }
+        if (arg == L"--plan-printer-share" && i + 3 < argc) {
+            const std::string result = winsharesetup::BuildPrinterSharePlan(
+                ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]));
+            std::cout << result;
+            return result.find("\\"ok\\":true") != std::string::npos ? 0 : 1;
+        }
+        if (arg == L"--create-printer-share" && i + 5 < argc) {
+            const bool confirmed = std::wstring(argv[i + 5]) == L"--confirm";
+            const std::string result = winsharesetup::CreatePrinterShare(
+                ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]),
+                std::filesystem::path(argv[i + 4]).wstring(), confirmed);
+            std::cout << result;
+            return result.find("\\"ok\\":true") != std::string::npos ? 0 : 1;
+        }
+        if (arg == L"--restore-printer-share" && i + 3 < argc) {
+            const bool confirmed = std::wstring(argv[i + 3]) == L"--confirm";
+            const std::string result = winsharesetup::RestorePrinterShare(
+                ToUtf8(argv[i + 1]), std::filesystem::path(argv[i + 2]).wstring(), confirmed);
+            std::cout << result;
+            return result.find("\\"ok\\":true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
             const std::string plan = winsharesetup::BuildSharePlan(
