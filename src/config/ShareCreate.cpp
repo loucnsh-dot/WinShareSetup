@@ -153,16 +153,21 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     PACL merged=nullptr;DWORD e=SetEntriesInAclW(1,&ea,oldDacl,&merged);
     if(e!=ERROR_SUCCESS){LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);return Fail("合并 NTFS ACL 失败："+Error(e),Utf8(backupPath));}
     SECURITY_DESCRIPTOR_CONTROL ctl=0;DWORD rev=0;GetSecurityDescriptorControl(oldSd,&ctl,&rev);
+    PSID oldOwner=nullptr,oldGroup=nullptr;BOOL ownerDefaulted=FALSE,groupDefaulted=FALSE;
     SECURITY_DESCRIPTOR expectedSd{};
-    std::string expectedDaclSddl;
-    if(!InitializeSecurityDescriptor(&expectedSd,SECURITY_DESCRIPTOR_REVISION)||
+    std::string expectedDaclSddl,expectedSecuritySddl;
+    if(!GetSecurityDescriptorOwner(oldSd,&oldOwner,&ownerDefaulted)||
+       !GetSecurityDescriptorGroup(oldSd,&oldGroup,&groupDefaulted)||
+       !InitializeSecurityDescriptor(&expectedSd,SECURITY_DESCRIPTOR_REVISION)||
+       !SetSecurityDescriptorOwner(&expectedSd,oldOwner,ownerDefaulted)||
+       !SetSecurityDescriptorGroup(&expectedSd,oldGroup,groupDefaulted)||
        !SetSecurityDescriptorDacl(&expectedSd,TRUE,merged,def)||
        !SetSecurityDescriptorControl(&expectedSd,
           SE_DACL_PROTECTED|SE_DACL_AUTO_INHERITED|SE_DACL_AUTO_INHERIT_REQ,
           ctl&(SE_DACL_PROTECTED|SE_DACL_AUTO_INHERITED|SE_DACL_AUTO_INHERIT_REQ))||
-       !DaclSddl(&expectedSd,expectedDaclSddl)) {
+       !Sddl(&expectedSd,expectedSecuritySddl)||!DaclSddl(&expectedSd,expectedDaclSddl)) {
         LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
-        return Fail("生成预期 NTFS ACL 校验值失败。");
+        return Fail("生成预期 NTFS 安全描述符校验值失败。");
     }
     const std::string backup =
         "{\n"
@@ -171,8 +176,8 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
         "  \"path\":" + Json(Utf8(p)) + ",\n"
         "  \"shareName\":" + Json(shareName) + ",\n"
         "  \"ntfsSecurityDescriptorSddl\":" + Json(oldSddl) + ",\n"
-        "  \"expectedNtfsDaclSddl\":" + Json(expectedDaclSddl) + ",\n"
-        "  \"notes\":\"Stores the original security descriptor and expected post-create DACL.\",\n"
+        "  \"expectedNtfsSecurityDescriptorSddl\":" + Json(expectedSecuritySddl) + ",\n"
+        "  \"notes\":\"Stores the original and expected post-create security descriptors.\"\n"
         "}\n";
     if(!WriteNew(backupPath,backup,error)) {
         LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
