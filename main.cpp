@@ -1,6 +1,7 @@
 #include "diagnostics/Diagnostics.h"
 #include "config/SharePlan.h"
 #include "config/ShareBackup.h"
+#include "config/ShareAclPreview.h"
 
 #include <windows.h>
 
@@ -68,6 +69,12 @@ int wmain(int argc, wchar_t* argv[]) {
             }
             std::cout << "Share backup written to: " << ToUtf8(backupPath.wstring()) << '\n';
             return 0;
+        }
+        if (arg == L"--preview-acl" && i + 3 < argc) {
+            const std::string preview = winsharesetup::BuildShareAclPreview(
+                ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]));
+            std::cout << preview;
+            return preview.find("\\"ok\\": true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
             const std::string plan = winsharesetup::BuildSharePlan(
