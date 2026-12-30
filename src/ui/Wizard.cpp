@@ -3,6 +3,7 @@
 
 #include <windows.h>
 #include <conio.h>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -65,7 +66,7 @@ void Pause() {
 void ShowCheck(const Console& console) {
     std::cout << "\n正在检查 Windows 共享环境，请稍候...\n";
     const std::string report = BuildDiagnosticReport();
-    const bool collectionOk = report.find("\\"ok\\":false") == std::string::npos;
+    const bool collectionOk = report.find("\"ok\":false") == std::string::npos;
     std::cout << "\n";
     Line(console, collectionOk ? Color::Green : Color::Yellow,
          collectionOk ? "[完成] 检测数据已收集。\n" : "[注意] 部分检测项目无法读取，请查看详细报告。\n");
@@ -96,7 +97,7 @@ void ShowHelp(const Console& console) {
 int RunWizard() {
     Console console;
     for (;;) {
-        system("cls");
+        std::system("cls");
         Line(console, Color::Cyan, "==================================================\n");
         Line(console, Color::White, "                 WinShareSetup\n");
         Line(console, Color::Cyan, "              Windows 共享助手\n");
