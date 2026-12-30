@@ -1,4 +1,5 @@
 #include "Diagnostics.h"
+#include "SecurityDiagnostics.h"
 
 #include <windows.h>
 #include <lm.h>
@@ -337,7 +338,9 @@ std::string BuildDiagnosticReport() {
         << "  \"networks\": " << GetNetworkInfo() << ",\n"
         << "  \"shares\": " << GetShares() << ",\n"
         << "  \"services\": " << GetServices() << ",\n"
-        << "  \"printers\": " << GetPrinters() << "\n"
+        << "  \"printers\": " << GetPrinters() << ",\n"
+        << "  \"shareSecurity\": " << BuildShareSecurityReport() << ",\n"
+        << "  \"printerSecurity\": " << BuildPrinterSecurityReport() << "\n"
         << "}\n";
     return out.str();
 }
