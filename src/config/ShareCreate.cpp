@@ -153,35 +153,13 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     PACL merged=nullptr;DWORD e=SetEntriesInAclW(1,&ea,oldDacl,&merged);
     if(e!=ERROR_SUCCESS){LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);return Fail("合并 NTFS ACL 失败："+Error(e),Utf8(backupPath));}
     SECURITY_DESCRIPTOR_CONTROL ctl=0;DWORD rev=0;GetSecurityDescriptorControl(oldSd,&ctl,&rev);
-    PSID oldOwner=nullptr,oldGroup=nullptr;BOOL ownerDefaulted=FALSE,groupDefaulted=FALSE;
-    SECURITY_DESCRIPTOR expectedSd{};
-    std::string expectedDaclSddl,expectedSecuritySddl;
-    if(!GetSecurityDescriptorOwner(oldSd,&oldOwner,&ownerDefaulted)||
-       !GetSecurityDescriptorGroup(oldSd,&oldGroup,&groupDefaulted)||
-       !InitializeSecurityDescriptor(&expectedSd,SECURITY_DESCRIPTOR_REVISION)||
-       !SetSecurityDescriptorOwner(&expectedSd,oldOwner,ownerDefaulted)||
-       !SetSecurityDescriptorGroup(&expectedSd,oldGroup,groupDefaulted)||
-       !SetSecurityDescriptorDacl(&expectedSd,TRUE,merged,def)||
-       !SetSecurityDescriptorControl(&expectedSd,
-          SE_DACL_PROTECTED|SE_DACL_AUTO_INHERITED|SE_DACL_AUTO_INHERIT_REQ,
-          ctl&(SE_DACL_PROTECTED|SE_DACL_AUTO_INHERITED|SE_DACL_AUTO_INHERIT_REQ))||
-       !Sddl(&expectedSd,expectedSecuritySddl)||!DaclSddl(&expectedSd,expectedDaclSddl)) {
+    std::string expectedDaclSddl;
+    SECURITY_DESCRIPTOR expectedDaclSd{};
+    if(!InitializeSecurityDescriptor(&expectedDaclSd,SECURITY_DESCRIPTOR_REVISION)||
+       !SetSecurityDescriptorDacl(&expectedDaclSd,TRUE,merged,def)||
+       !DaclSddl(&expectedDaclSd,expectedDaclSddl)) {
         LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
-        return Fail("生成预期 NTFS 安全描述符校验值失败。");
-    }
-    const std::string backup =
-        "{\n"
-        "  \"schemaVersion\":2,\n"
-        "  \"mode\":\"create-share-backup\",\n"
-        "  \"path\":" + Json(Utf8(p)) + ",\n"
-        "  \"shareName\":" + Json(shareName) + ",\n"
-        "  \"ntfsSecurityDescriptorSddl\":" + Json(oldSddl) + ",\n"
-        "  \"expectedNtfsSecurityDescriptorSddl\":" + Json(expectedSecuritySddl) + ",\n"
-        "  \"notes\":\"Stores the original and expected post-create security descriptors.\"\n"
-        "}\n";
-    if(!WriteNew(backupPath,backup,error)) {
-        LocalFree(merged);LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
-        return Fail(error);
+        return Fail("生成预期 NTFS DACL 校验值失败。");
     }
     SECURITY_INFORMATION si=DACL_SECURITY_INFORMATION|
       ((ctl&SE_DACL_PROTECTED)?PROTECTED_DACL_SECURITY_INFORMATION:UNPROTECTED_DACL_SECURITY_INFORMATION);
@@ -207,7 +185,38 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
         GetSecurityDescriptorDacl(oldSd,&present,&oldDacl,&def);
         DWORD rollback=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,oldDacl,nullptr);
         LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
-        return Fail("写入后的 NTFS DACL 与备份校验值不一致，已"+std::string(rollback==ERROR_SUCCESS?"恢复原 ACL":"尝试恢复原 ACL（回滚失败："+Error(rollback)+"）")+"；未创建共享。",Utf8(backupPath));
+        return Fail("写入后的 NTFS DACL 与预期校验值不一致，已"+std::string(rollback==ERROR_SUCCESS?"恢复原 ACL":"尝试恢复原 ACL（回滚失败："+Error(rollback)+"）")+"；未创建共享。",Utf8(backupPath));
+    }
+    // Capture the descriptor Windows actually stored. This avoids predicting
+    // inheritance/canonicalization details before the filesystem applies them.
+    PSECURITY_DESCRIPTOR actualSd=nullptr;
+    std::string actualSecuritySddl;
+    DWORD actualError=GetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,
+        OWNER_SECURITY_INFORMATION|GROUP_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION,
+        nullptr,nullptr,nullptr,nullptr,&actualSd);
+    bool actualCaptured=actualError==ERROR_SUCCESS&&actualSd&&Sddl(actualSd,actualSecuritySddl);
+    if(actualSd)LocalFree(actualSd);
+    if(!actualCaptured) {
+        GetSecurityDescriptorDacl(oldSd,&present,&oldDacl,&def);
+        DWORD rollback=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,oldDacl,nullptr);
+        LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
+        return Fail("无法读取写入后的完整 NTFS 安全描述符，已"+std::string(rollback==ERROR_SUCCESS?"恢复原 ACL":"尝试恢复原 ACL（回滚失败："+Error(rollback)+"）")+"；未创建共享。",Utf8(backupPath));
+    }
+    const std::string backup =
+        "{\n"
+        "  \"schemaVersion\":3,\n"
+        "  \"mode\":\"create-share-backup\",\n"
+        "  \"path\":" + Json(Utf8(p)) + ",\n"
+        "  \"shareName\":" + Json(shareName) + ",\n"
+        "  \"ntfsSecurityDescriptorSddl\":" + Json(oldSddl) + ",\n"
+        "  \"expectedNtfsSecurityDescriptorSddl\":" + Json(actualSecuritySddl) + ",\n"
+        "  \"notes\":\"Expected post-create descriptor is captured from the filesystem after ACL application.\"\n"
+        "}\n";
+    if(!WriteNew(backupPath,backup,error)) {
+        GetSecurityDescriptorDacl(oldSd,&present,&oldDacl,&def);
+        DWORD rollback=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,oldDacl,nullptr);
+        LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
+        return Fail(error+"；已"+std::string(rollback==ERROR_SUCCESS?"恢复原 ACL":"尝试恢复原 ACL（回滚失败："+Error(rollback)+"）")+"。");
     }
     SHARE_INFO_502 info{};info.shi502_netname=name.data();info.shi502_type=STYPE_DISKTREE;
     info.shi502_max_uses=0xFFFFFFFFu;info.shi502_path=p.data();
@@ -216,9 +225,10 @@ std::string CreateFolderShare(const std::string& path,const std::string& shareNa
     if(ns!=NERR_Success){
         // Restore the original DACL; the share was not created.
         GetSecurityDescriptorDacl(oldSd,&present,&oldDacl,&def);
-        SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,oldDacl,nullptr);
+        DWORD rollback=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,si,nullptr,nullptr,oldDacl,nullptr);
+        DeleteFileW(backupPath.c_str());
         LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
-        return Fail("创建 SMB 共享失败，已尝试恢复原目录 ACL："+Error(ns),Utf8(backupPath));
+        return Fail("创建 SMB 共享失败，已"+std::string(rollback==ERROR_SUCCESS?"恢复原目录 ACL":"尝试恢复原目录 ACL（回滚失败："+Error(rollback)+"）")+"："+Error(ns));
     }
     LocalFree(newNtfs);LocalFree(newShare);LocalFree(oldSd);
     return "{\n  \"ok\":true,\n  \"mode\":\"create-share\",\n  \"readOnly\":false,\n  \"verified\":false,\n  \"shareName\":"+Json(shareName)+",\n  \"account\":"+Json(account)+",\n  \"access\":"+Json(access)+",\n  \"backupPath\":"+Json(Utf8(backupPath))+",\n  \"note\":\"共享和 ACL 已提交；请运行诊断/预览命令回读验证。\"\n}\n";
