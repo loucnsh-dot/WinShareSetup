@@ -1,0 +1,21 @@
+# CLion
+.idea/
+
+# CMake build
+cmake-build-*/
+
+# Compiled files
+*.exe
+*.dll
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+
+# vcpkg build artifacts
+vcpkg_installed/
+
+# Temporary files
+*.log
+*.tmp
