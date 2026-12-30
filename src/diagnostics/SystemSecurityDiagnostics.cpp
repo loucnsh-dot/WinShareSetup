@@ -308,6 +308,7 @@ std::string BuildSecurityFindingsTextImpl() {
         (serverValue == "true" || serverValue == "false");
     const bool featureKnown = smbFeature.ok &&
         (featureValue == "enabled" || featureValue == "disabled" ||
+         featureValue == "disabledwithpayloadremoved" ||
          featureValue == "enablepending" || featureValue == "disablepending");
     if (serverKnown && featureKnown) {
         const bool serverEnabled = serverValue == "true";
