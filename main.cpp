@@ -89,7 +89,7 @@ int wmain(int argc, wchar_t* argv[]) {
                 ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]),
                 std::filesystem::path(argv[i + 4]).wstring(), confirmed);
             std::cout << result;
-            return result.find("\"ok\": true") != std::string::npos ? 0 : 1;
+            return result.find("\"ok\":true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--create-share" && i + 6 < argc) {
             const bool confirmed = std::wstring(argv[i + 6]) == L"--confirm";
@@ -97,7 +97,7 @@ int wmain(int argc, wchar_t* argv[]) {
                 ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]), ToUtf8(argv[i + 3]),
                 ToUtf8(argv[i + 4]), std::filesystem::path(argv[i + 5]).wstring(), confirmed);
             std::cout << result << std::endl;
-            return result.find("\"ok\": true") != std::string::npos ? 0 : 1;
+            return result.find("\"ok\":true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--restore-share" && i + 4 < argc) {
             const bool confirmed = std::wstring(argv[i + 4]) == L"--confirm";
@@ -105,7 +105,7 @@ int wmain(int argc, wchar_t* argv[]) {
                 ToUtf8(argv[i + 1]), ToUtf8(argv[i + 2]),
                 std::filesystem::path(argv[i + 3]).wstring(), confirmed);
             std::cout << result << std::endl;
-            return result.find("\\\"ok\\\":true") != std::string::npos ? 0 : 1;
+            return result.find("\"ok\":true") != std::string::npos ? 0 : 1;
         }
         if (arg == L"--plan-share" && i + 4 < argc) {
             const std::string plan = winsharesetup::BuildSharePlan(
