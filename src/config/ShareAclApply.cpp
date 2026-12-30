@@ -225,7 +225,7 @@ std::string ApplyShareAcl(const std::string& shareName, const std::string& accou
 
     // Capture and persist the exact pre-change state before making any system change.
     const std::string backup = BuildShareBackup(shareName);
-    if (backup.find("\\"ok\\": true") == std::string::npos)
+    if (backup.find("\"ok\": true") == std::string::npos
         return Failure("创建配置备份失败：" + backup);
     if (!WriteBackup(backupPath, backup, error)) return Failure(error);
 
@@ -238,8 +238,8 @@ std::string ApplyShareAcl(const std::string& shareName, const std::string& accou
         LocalFree(oldShare); return Failure(error, Utf8(backupPath));
     }
     // Ensure the persisted backup describes exactly the state about to be edited.
-    const std::string shareBackupField = "\\"securityDescriptorSddl\\": " + Json(oldShareSddl);
-    const std::string ntfsBackupField = "\\"securityDescriptorSddl\\": " + Json(oldNtfsSddl);
+    const std::string shareBackupField = "\"securityDescriptorSddl\": " + Json(oldShareSddl);
+    const std::string ntfsBackupField = "\"securityDescriptorSddl\": " + Json(oldNtfsSddl);
     const size_t shareFieldAt = backup.find(shareBackupField);
     const size_t ntfsFieldAt = backup.find(ntfsBackupField,
         shareFieldAt == std::string::npos ? 0 : shareFieldAt + shareBackupField.size());
